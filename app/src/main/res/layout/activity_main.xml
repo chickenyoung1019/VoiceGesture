@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:gravity="center_horizontal">
+
+    <!-- サービス状態 -->
+    <TextView
+        android:id="@+id/tvServiceStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/status_service_disabled"
+        android:textSize="16sp"
+        android:textColor="@color/status_inactive"
+        android:layout_marginTop="16dp" />
+
+    <!-- ユーザー補助設定ボタン -->
+    <Button
+        android:id="@+id/btnAccessibilitySettings"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/btn_open_accessibility_settings"
+        android:layout_marginTop="8dp" />
+
+    <!-- 音声認識状態 -->
+    <TextView
+        android:id="@+id/tvStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/status_idle"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:layout_marginTop="32dp" />
+
+    <!-- 開始/停止ボタン -->
+    <Button
+        android:id="@+id/btnToggle"
+        android:layout_width="200dp"
+        android:layout_height="60dp"
+        android:text="@string/btn_start"
+        android:textSize="18sp"
+        android:layout_marginTop="24dp" />
+
+    <!-- 認識テキスト表示 -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/label_recognized_text"
+        android:textSize="14sp"
+        android:layout_marginTop="32dp" />
+
+    <TextView
+        android:id="@+id/tvRecognizedText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="16sp"
+        android:textColor="@color/black"
+        android:gravity="center"
+        android:minHeight="40dp"
+        android:layout_marginTop="4dp" />
+
+    <!-- 実行コマンド表示 -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/label_executed_command"
+        android:textSize="14sp"
+        android:layout_marginTop="16dp" />
+
+    <TextView
+        android:id="@+id/tvExecutedCommand"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="18sp"
+        android:textColor="@color/primary"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:minHeight="40dp"
+        android:layout_marginTop="4dp" />
+
+    <!-- フローティングボタンON/OFF -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginTop="24dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/label_floating_button"
+            android:textSize="16sp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchFloatingButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <!-- コマンド一覧 -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:textSize="12sp"
+        android:textColor="@color/status_inactive"
+        android:text="対応コマンド:\n上/下/左/右 + スワイプ\nタップ / 長押し\nピンチイン(縮小) / ピンチアウト(拡大)\nホーム / 戻る / 進む(最近のアプリ)\n通知(トグル: 表示↔非表示)" />
+
+</LinearLayout>

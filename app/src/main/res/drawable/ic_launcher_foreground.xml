@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- マイクアイコン -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24c-4.42,0 -8,3.58 -8,8v20c0,4.42 3.58,8 8,8s8,-3.58 8,-8V32C62,27.58 58.42,24 54,24z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,52c0,8.84 -7.16,16 -16,16s-16,-7.16 -16,-16h-4c0,10.54 8.12,19.22 18.4,20.1V80h3.2v-7.9C65.88,71.22 74,62.54 74,52H70z" />
+</vector>

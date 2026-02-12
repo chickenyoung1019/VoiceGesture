@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">音声ジェスチャー</string>
+    <string name="accessibility_service_description">音声コマンドでスワイプ・タップ・ピンチなどのジェスチャーを実行します。</string>
+    <string name="btn_start">開始</string>
+    <string name="btn_stop">停止</string>
+    <string name="status_idle">待機中</string>
+    <string name="status_listening">音声認識中…</string>
+    <string name="status_service_disabled">ユーザー補助サービスが無効です</string>
+    <string name="btn_open_accessibility_settings">ユーザー補助設定を開く</string>
+    <string name="label_recognized_text">認識テキスト:</string>
+    <string name="label_executed_command">実行コマンド:</string>
+    <string name="label_floating_button">フローティングボタン</string>
+</resources>
