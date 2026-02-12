@@ -71,11 +71,9 @@ class GestureService : AccessibilityService() {
             context = this,
             onResult = { text -> handleVoiceResult(text) },
             onStatusChanged = { listening ->
-                // UIへ状態通知
-                sendBroadcast(Intent("com.voicegesture.app.STATUS_CHANGED").apply {
+                sendLocalBroadcast("com.voicegesture.app.STATUS_CHANGED") {
                     putExtra("listening", listening)
-                    setPackage(packageName)
-                })
+                }
             }
         )
         voiceRecognizer?.start()
@@ -112,27 +110,27 @@ class GestureService : AccessibilityService() {
     val isFloatingButtonShowing: Boolean get() = floatingButton?.isShowing == true
 
     private fun toggleFromFloatingButton() {
-        if (isListening) {
-            stopListening()
-        } else {
-            startListening()
-        }
-        // MainActivityにも状態変更を通知
-        sendBroadcast(Intent("com.voicegesture.app.LISTENING_TOGGLED").apply {
+        if (isListening) stopListening() else startListening()
+        sendLocalBroadcast("com.voicegesture.app.LISTENING_TOGGLED") {
             putExtra("listening", isListening)
+        }
+    }
+
+    /** パッケージ限定のブロードキャストを送信する */
+    private fun sendLocalBroadcast(action: String, extras: Intent.() -> Unit = {}) {
+        sendBroadcast(Intent(action).apply {
             setPackage(packageName)
+            extras()
         })
     }
 
     private fun handleVoiceResult(text: String) {
         val command = CommandParser.parse(text)
-        // 認識結果をUIに通知
-        sendBroadcast(Intent("com.voicegesture.app.VOICE_RESULT").apply {
+        sendLocalBroadcast("com.voicegesture.app.VOICE_RESULT") {
             putExtra("text", text)
             putExtra("command", command?.name ?: "")
             putExtra("commandDisplay", command?.let { CommandParser.displayName(it) } ?: "")
-            setPackage(packageName)
-        })
+        }
 
         if (command != null) {
             executeCommand(command)

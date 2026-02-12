@@ -94,17 +94,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerReceivers() {
-        val voiceFilter = IntentFilter("com.voicegesture.app.VOICE_RESULT")
-        val statusFilter = IntentFilter("com.voicegesture.app.STATUS_CHANGED")
-        val toggledFilter = IntentFilter("com.voicegesture.app.LISTENING_TOGGLED")
+        registerLocalReceiver(voiceResultReceiver, "com.voicegesture.app.VOICE_RESULT")
+        registerLocalReceiver(statusReceiver, "com.voicegesture.app.STATUS_CHANGED")
+        registerLocalReceiver(listeningToggledReceiver, "com.voicegesture.app.LISTENING_TOGGLED")
+    }
+
+    /** API 33以降はRECEIVER_NOT_EXPORTEDフラグ付きでレシーバーを登録する */
+    private fun registerLocalReceiver(receiver: BroadcastReceiver, action: String) {
+        val filter = IntentFilter(action)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(voiceResultReceiver, voiceFilter, Context.RECEIVER_NOT_EXPORTED)
-            registerReceiver(statusReceiver, statusFilter, Context.RECEIVER_NOT_EXPORTED)
-            registerReceiver(listeningToggledReceiver, toggledFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(voiceResultReceiver, voiceFilter)
-            registerReceiver(statusReceiver, statusFilter)
-            registerReceiver(listeningToggledReceiver, toggledFilter)
+            registerReceiver(receiver, filter)
         }
     }
 

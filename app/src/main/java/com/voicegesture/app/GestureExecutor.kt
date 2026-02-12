@@ -2,7 +2,6 @@ package com.voicegesture.app
 
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.graphics.Point
 
 /** GestureCommandからGestureDescriptionを生成する */
 object GestureExecutor {
@@ -19,7 +18,7 @@ object GestureExecutor {
             GestureCommand.SWIPE_LEFT -> createSwipe(centerX + swipeDistance / 2, centerY, centerX - swipeDistance / 2, centerY)
             GestureCommand.SWIPE_RIGHT -> createSwipe(centerX - swipeDistance / 2, centerY, centerX + swipeDistance / 2, centerY)
             GestureCommand.TAP -> createTap(centerX, centerY)
-            GestureCommand.LONG_PRESS -> createLongPress(centerX, centerY)
+            GestureCommand.LONG_PRESS -> createTap(centerX, centerY, durationMs = 1000)
             GestureCommand.PINCH_IN -> createPinch(centerX, centerY, swipeDistance, isZoomIn = false)
             GestureCommand.PINCH_OUT -> createPinch(centerX, centerY, swipeDistance, isZoomIn = true)
             else -> throw IllegalArgumentException("グローバルアクションはGestureExecutorでは処理しない")
@@ -36,21 +35,11 @@ object GestureExecutor {
             .build()
     }
 
-    private fun createTap(x: Float, y: Float): GestureDescription {
-        val path = Path().apply {
-            moveTo(x, y)
-        }
+    /** タップ/長押し共通: 同じ座標を押す時間だけ異なる */
+    private fun createTap(x: Float, y: Float, durationMs: Long = 50): GestureDescription {
+        val path = Path().apply { moveTo(x, y) }
         return GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-            .build()
-    }
-
-    private fun createLongPress(x: Float, y: Float): GestureDescription {
-        val path = Path().apply {
-            moveTo(x, y)
-        }
-        return GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 1000))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
     }
 

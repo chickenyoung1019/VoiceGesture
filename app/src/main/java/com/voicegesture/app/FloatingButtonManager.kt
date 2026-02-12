@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -126,17 +125,10 @@ class FloatingButtonManager(
 
     private fun createLayoutParams(): WindowManager.LayoutParams {
         // AccessibilityServiceではTYPE_ACCESSIBILITY_OVERLAYが使える（権限不要）
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
-
         return WindowManager.LayoutParams(
             buttonSizePx,
             buttonSizePx,
-            type,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
