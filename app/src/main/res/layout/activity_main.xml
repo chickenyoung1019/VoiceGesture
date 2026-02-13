@@ -108,6 +108,6 @@
         android:layout_marginTop="32dp"
         android:textSize="12sp"
         android:textColor="@color/status_inactive"
-        android:text="対応コマンド:\n上/下/左/右 + スワイプ\nタップ / 長押し\nピンチイン(縮小) / ピンチアウト(拡大)\nホーム / 戻る / 進む(最近のアプリ)\n通知(トグル: 表示↔非表示)" />
+        android:text="対応コマンド:\n上/下/左/右 + スワイプ\nタップ / 長押し\nピンチイン(縮小) / ピンチアウト(拡大)\nホーム / 戻る / 進む(最近のアプリ)\n通知(トグル: 表示↔非表示)\n「〇〇をタップ」で要素を名前指定\n停止 / 終了 / ストップ\n(1分無操作で自動停止)" />
 
 </LinearLayout>

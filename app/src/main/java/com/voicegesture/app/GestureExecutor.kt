@@ -35,6 +35,9 @@ object GestureExecutor {
             .build()
     }
 
+    /** 指定座標にタップするGestureDescriptionを生成する（要素タップ用） */
+    fun createTapAt(x: Float, y: Float): GestureDescription = createTap(x, y)
+
     /** タップ/長押し共通: 同じ座標を押す時間だけ異なる */
     private fun createTap(x: Float, y: Float, durationMs: Long = 50): GestureDescription {
         val path = Path().apply { moveTo(x, y) }
@@ -46,23 +49,18 @@ object GestureExecutor {
     /** ピンチ: 2本指のジェスチャー */
     private fun createPinch(centerX: Float, centerY: Float, distance: Float, isZoomIn: Boolean): GestureDescription {
         val offset = distance / 2
+        // 拡大（ピンチアウト）: 中央→外、縮小（ピンチイン）: 外→中央
+        val inner = centerY
+        val outer1 = centerY - offset
+        val outer2 = centerY + offset
 
-        val path1 = Path()
-        val path2 = Path()
+        val from1 = if (isZoomIn) inner else outer1
+        val to1   = if (isZoomIn) outer1 else inner
+        val from2 = if (isZoomIn) inner else outer2
+        val to2   = if (isZoomIn) outer2 else inner
 
-        if (isZoomIn) {
-            // ピンチアウト（拡大）: 中央から外へ
-            path1.moveTo(centerX, centerY)
-            path1.lineTo(centerX, centerY - offset)
-            path2.moveTo(centerX, centerY)
-            path2.lineTo(centerX, centerY + offset)
-        } else {
-            // ピンチイン（縮小）: 外から中央へ
-            path1.moveTo(centerX, centerY - offset)
-            path1.lineTo(centerX, centerY)
-            path2.moveTo(centerX, centerY + offset)
-            path2.lineTo(centerX, centerY)
-        }
+        val path1 = Path().apply { moveTo(centerX, from1); lineTo(centerX, to1) }
+        val path2 = Path().apply { moveTo(centerX, from2); lineTo(centerX, to2) }
 
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path1, 0, 400))
