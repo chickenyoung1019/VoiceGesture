@@ -6,8 +6,6 @@ enum class GestureCommand {
     SWIPE_DOWN,
     SWIPE_LEFT,
     SWIPE_RIGHT,
-    TAP,
-    LONG_PRESS,
     PINCH_IN,
     PINCH_OUT,
     HOME,
@@ -23,16 +21,23 @@ val GestureCommand.isGlobalAction: Boolean get() = when (this) {
     else -> false
 }
 
-/** パース結果: 従来のコマンドか、要素名指定タップか */
+/** パース結果: 従来のコマンドか、要素指定ジェスチャーか、モード切替か */
 sealed class ParseResult {
     data class Command(val command: GestureCommand) : ParseResult()
-    data class ElementTap(val query: String) : ParseResult()
+    data class ElementGesture(val query: String, val longPress: Boolean = false) : ParseResult()
+    object ScrollMode : ParseResult()
 }
 
 /** 音声テキストをジェスチャーコマンドに変換する */
 object CommandParser {
 
-    private val elementTapRegex = Regex("(.+?)を(タップ|タッチ|クリック|押して|押す)")
+    private val longPressKeywords = listOf("長押し", "ロングタップ", "ロングプレス")
+    private val tapKeywords = listOf("タップ", "タッチ", "クリック", "押して", "押す")
+
+    // 「〇〇を?（タップ|長押し|…）」パターン（「を」は任意）
+    private val elementGestureRegex = Regex(
+        "(.+?)を?(${(longPressKeywords + tapKeywords).joinToString("|")})"
+    )
 
     fun parse(text: String): ParseResult? {
         val t = text.lowercase()
@@ -41,23 +46,15 @@ object CommandParser {
         if (t.contains("ピンチイン") || t.contains("縮小")) return ParseResult.Command(GestureCommand.PINCH_IN)
         if (t.contains("ピンチアウト") || t.contains("拡大")) return ParseResult.Command(GestureCommand.PINCH_OUT)
 
-        // 長押し系（「タップ」より先に判定）
-        if (t.contains("長押し") || t.contains("ロングタップ") || t.contains("ロングプレス")) {
-            return ParseResult.Command(GestureCommand.LONG_PRESS)
-        }
-
-        // 「〇〇をタップ」パターン（要素名指定タップ）
-        val match = elementTapRegex.find(t)
+        // 要素指定ジェスチャー（「〇〇タップ」「〇〇を長押し」等）
+        val match = elementGestureRegex.find(t)
         if (match != null) {
             val query = match.groupValues[1].trim()
+            val action = match.groupValues[2]
             if (query.isNotEmpty()) {
-                return ParseResult.ElementTap(query)
+                val isLongPress = longPressKeywords.any { action.contains(it) }
+                return ParseResult.ElementGesture(query, longPress = isLongPress)
             }
-        }
-
-        // タップ単体（画面中央タップ）
-        if (t.contains("タップ") || t.contains("タッチ") || t.contains("クリック")) {
-            return ParseResult.Command(GestureCommand.TAP)
         }
 
         // スワイプ系（方向 + 動作キーワード）
@@ -67,6 +64,8 @@ object CommandParser {
             if (t.contains("下")) return ParseResult.Command(GestureCommand.SWIPE_DOWN)
             if (t.contains("左")) return ParseResult.Command(GestureCommand.SWIPE_LEFT)
             if (t.contains("右")) return ParseResult.Command(GestureCommand.SWIPE_RIGHT)
+            // 方向なし → スクロールモード開始
+            return ParseResult.ScrollMode
         }
 
         // ナビゲーション系
@@ -84,8 +83,6 @@ object CommandParser {
         GestureCommand.SWIPE_DOWN -> "下にスワイプ"
         GestureCommand.SWIPE_LEFT -> "左にスワイプ"
         GestureCommand.SWIPE_RIGHT -> "右にスワイプ"
-        GestureCommand.TAP -> "タップ"
-        GestureCommand.LONG_PRESS -> "長押し"
         GestureCommand.PINCH_IN -> "ピンチイン（縮小）"
         GestureCommand.PINCH_OUT -> "ピンチアウト（拡大）"
         GestureCommand.HOME -> "ホーム"

@@ -20,7 +20,8 @@ import kotlin.math.abs
  */
 class FloatingButtonManager(
     private val context: Context,
-    private val onToggle: () -> Unit
+    private val onToggle: () -> Unit,
+    private val onLongPress: () -> Unit = {}
 ) {
     companion object {
         private const val TAG = "FloatingButton"
@@ -85,11 +86,18 @@ class FloatingButtonManager(
             elevation = 8f
         }
 
-        // ドラッグ & タップ処理
+        // ドラッグ & タップ & 長押し処理
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
         var initialTouchY = 0f
+        var longPressTriggered = false
+        val longPressTimeout = 500L
+
+        val longPressRunnable = Runnable {
+            longPressTriggered = true
+            onLongPress()
+        }
 
         view.setOnTouchListener { v, event ->
             val params = v.layoutParams as WindowManager.LayoutParams
@@ -99,20 +107,31 @@ class FloatingButtonManager(
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
+                    longPressTriggered = false
+                    v.handler.postDelayed(longPressRunnable, longPressTimeout)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    val dx = abs(event.rawX - initialTouchX)
+                    val dy = abs(event.rawY - initialTouchY)
+                    // 移動したら長押しキャンセル
+                    if (dx > 10 || dy > 10) {
+                        v.handler.removeCallbacks(longPressRunnable)
+                    }
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
                     windowManager.updateViewLayout(v, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    // 移動量が少なければタップとみなす
-                    val dx = abs(event.rawX - initialTouchX)
-                    val dy = abs(event.rawY - initialTouchY)
-                    if (dx < 10 && dy < 10) {
-                        onToggle()
+                    v.handler.removeCallbacks(longPressRunnable)
+                    // 長押し済みなら何もしない、移動量が少なければタップ
+                    if (!longPressTriggered) {
+                        val dx = abs(event.rawX - initialTouchX)
+                        val dy = abs(event.rawY - initialTouchY)
+                        if (dx < 10 && dy < 10) {
+                            onToggle()
+                        }
                     }
                     true
                 }

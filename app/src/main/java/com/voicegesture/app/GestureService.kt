@@ -84,7 +84,7 @@ class GestureService : AccessibilityService() {
 
         voiceRecognizer = VoiceRecognizer(
             context = this,
-            onResult = { text -> handleVoiceResult(text) },
+            onResult = { candidates -> handleVoiceResult(candidates) },
             onStatusChanged = { listening ->
                 sendLocalBroadcast("com.voicegesture.app.STATUS_CHANGED") {
                     putExtra("listening", listening)
@@ -100,6 +100,8 @@ class GestureService : AccessibilityService() {
     fun stopListening() {
         cancelTimeout()
         clearPendingMatches()
+        exitScrollMode()
+        resetDumpState()
         voiceRecognizer?.stop()
         voiceRecognizer = null
         floatingButton?.updateState(false)
@@ -121,10 +123,11 @@ class GestureService : AccessibilityService() {
 
     fun showFloatingButton() {
         if (floatingButton != null) return
-        floatingButton = FloatingButtonManager(this) {
-            // タップで開始/停止を切替え
-            toggleFromFloatingButton()
-        }
+        floatingButton = FloatingButtonManager(
+            context = this,
+            onToggle = { toggleFromFloatingButton() },
+            onLongPress = { dumpElements() }
+        )
         floatingButton?.show()
         floatingButton?.updateState(isListening)
     }
@@ -137,6 +140,7 @@ class GestureService : AccessibilityService() {
     val isFloatingButtonShowing: Boolean get() = floatingButton?.isShowing == true
 
     private fun toggleFromFloatingButton() {
+        resetDumpState()
         if (isListening) stopListening() else startListening()
         notifyListeningToggled()
     }
@@ -168,9 +172,14 @@ class GestureService : AccessibilityService() {
     private fun isStopCommand(text: String): Boolean =
         stopKeywords.any { text.lowercase().contains(it) }
 
-    private fun handleVoiceResult(text: String) {
-        // 番号選択モード中はオーバーレイ表示をスキップ
-        if (pendingMatches == null) {
+    // スクロールモード
+    private var scrollMode = false
+
+    private fun handleVoiceResult(candidates: List<String>) {
+        val text = candidates.first()
+
+        // モード中はオーバーレイ表示をスキップ
+        if (pendingMatches == null && !scrollMode) {
             overlayText?.showText("「$text」")
         }
         resetTimeout()
@@ -182,9 +191,21 @@ class GestureService : AccessibilityService() {
             return
         }
 
+        // デバッグ: 要素一覧ダンプ
+        if (text.contains("要素一覧") || text.contains("要素リスト")) {
+            dumpElements()
+            return
+        }
+
         // 番号選択モード中の処理
         if (pendingMatches != null) {
             handleNumberSelection(text)
+            return
+        }
+
+        // スクロールモード中の処理
+        if (scrollMode) {
+            handleScrollMode(text)
             return
         }
 
@@ -198,9 +219,14 @@ class GestureService : AccessibilityService() {
                 commandName = result.command.name
                 commandDisplay = CommandParser.displayName(result.command)
             }
-            is ParseResult.ElementTap -> {
-                commandName = "ELEMENT_TAP"
-                commandDisplay = "「${result.query}」をタップ"
+            is ParseResult.ElementGesture -> {
+                val action = if (result.longPress) "長押し" else "タップ"
+                commandName = if (result.longPress) "ELEMENT_LONG_PRESS" else "ELEMENT_TAP"
+                commandDisplay = "「${result.query}」を$action"
+            }
+            is ParseResult.ScrollMode -> {
+                commandName = "SCROLL_MODE"
+                commandDisplay = "スクロールモード"
             }
             null -> {
                 commandName = ""
@@ -218,28 +244,149 @@ class GestureService : AccessibilityService() {
         // コマンド実行
         when (result) {
             is ParseResult.Command -> executeCommand(result.command)
-            is ParseResult.ElementTap -> executeElementTap(result.query)
+            is ParseResult.ElementGesture -> executeElementGesture(result.query, result.longPress, candidates)
+            is ParseResult.ScrollMode -> enterScrollMode()
             null -> { /* 認識不能 */ }
         }
     }
 
-    // 番号選択モード用
-    private var pendingMatches: List<ElementFinder.FoundElement>? = null
+    private fun enterScrollMode() {
+        scrollMode = true
+        overlayText?.showText("スクロールモード\n（上/下/左/右・キャンセルで終了）", autoDismissMs = 0)
+        Log.d(TAG, "スクロールモード開始")
+    }
 
-    private fun executeElementTap(query: String) {
+    private fun handleScrollMode(text: String) {
+        val t = text.lowercase()
+
+        // キャンセル
+        if (t.contains("キャンセル") || t.contains("やめ")) {
+            exitScrollMode()
+            overlayText?.showText("スクロールモード終了")
+            return
+        }
+
+        // 方向判定
+        val command = when {
+            t.contains("上") -> GestureCommand.SWIPE_UP
+            t.contains("下") -> GestureCommand.SWIPE_DOWN
+            t.contains("左") -> GestureCommand.SWIPE_LEFT
+            t.contains("右") -> GestureCommand.SWIPE_RIGHT
+            else -> null
+        }
+
+        if (command != null) {
+            val gesture = GestureExecutor.create(command, screenWidth, screenHeight, swipeRatio = 0.4f)
+            dispatchGestureWithLog(gesture, "スクロール(${CommandParser.displayName(command)})")
+            // モード継続 → オーバーレイ再表示
+            overlayText?.showText("スクロールモード: ${CommandParser.displayName(command)}", autoDismissMs = 0)
+        } else {
+            // 認識できない入力 → ヘルプ再表示
+            overlayText?.showText("スクロールモード\n（上/下/左/右・キャンセルで終了）", autoDismissMs = 0)
+        }
+    }
+
+    private fun exitScrollMode() {
+        scrollMode = false
+        overlayText?.hide()
+    }
+
+    // アイコン調査用ページング
+    private var dumpIcons: List<ElementFinder.FoundElement>? = null
+    private var dumpPage = 0
+    private val dumpPageSize = 8
+
+    /** テキストなし＋クリック可能な要素の一覧を表示する（調査用・ページ送り対応） */
+    private fun dumpElements() {
+        val existing = dumpIcons
+        if (existing != null) {
+            // 既に表示中 → 次ページ
+            dumpPage++
+            if (dumpPage * dumpPageSize >= existing.size) {
+                // 最終ページを超えたらリセット
+                dumpIcons = null
+                dumpPage = 0
+                overlayText?.showText("一覧終了")
+                return
+            }
+            showDumpPage(existing)
+            return
+        }
+
+        // 新規取得
         val allWindows = windows
         if (allWindows.isNullOrEmpty()) {
             overlayText?.showText("画面情報を取得できません")
             return
         }
 
-        val elements = ElementFinder.findElementsAllWindows(allWindows, query)
-
-        when {
-            elements.isEmpty() -> overlayText?.showText("「$query」が見つかりません")
-            elements.size == 1 -> tapElement(elements[0], "要素タップ")
-            else -> showNumberSelection(elements)
+        val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
+        if (icons.isEmpty()) {
+            overlayText?.showText("テキストなしボタンはありません")
+            return
         }
+
+        dumpIcons = icons
+        dumpPage = 0
+        showDumpPage(icons)
+    }
+
+    private fun showDumpPage(icons: List<ElementFinder.FoundElement>) {
+        val start = dumpPage * dumpPageSize
+        val end = minOf(start + dumpPageSize, icons.size)
+        val page = icons.subList(start, end)
+        val totalPages = (icons.size + dumpPageSize - 1) / dumpPageSize
+
+        val listText = page.mapIndexed { i, el ->
+            "${start + i + 1}. ${el.text}"
+        }.joinToString("\n")
+        val header = "アイコン一覧 (${dumpPage + 1}/$totalPages, 全${icons.size}件)"
+        val footer = if (dumpPage + 1 < totalPages) "長押し→次ページ" else "長押し→終了"
+        overlayText?.showText("$header\n$listText\n$footer", autoDismissMs = 0)
+    }
+
+    private fun resetDumpState() {
+        dumpIcons = null
+        dumpPage = 0
+    }
+
+    // 番号選択モード用
+    private var pendingMatches: List<ElementFinder.FoundElement>? = null
+
+    // 番号選択後に長押しかタップか判別するため保持
+    private var pendingLongPress = false
+
+    private fun executeElementGesture(query: String, longPress: Boolean, candidates: List<String> = listOf(query)) {
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) {
+            overlayText?.showText("画面情報を取得できません")
+            return
+        }
+
+        // 全候補からクエリを抽出し、要素にヒットする候補を探す
+        val gestureRegex = Regex("(.+?)を?(タップ|タッチ|クリック|押して|押す|長押し|ロングタップ|ロングプレス)")
+        val queries = candidates.map { candidate ->
+            gestureRegex.find(candidate.lowercase())?.groupValues?.get(1)?.trim() ?: query
+        }.distinct()
+
+        // 各クエリで検索し、最初にヒットしたものを採用
+        val actionLabel = if (longPress) "長押し" else "タップ"
+        for (q in queries) {
+            val elements = ElementFinder.findElementsAllWindows(allWindows, q)
+            if (elements.isNotEmpty()) {
+                Log.d(TAG, "要素ヒット: クエリ「$q」で${elements.size}件")
+                when {
+                    elements.size == 1 -> gestureElement(elements[0], longPress, "要素$actionLabel")
+                    else -> {
+                        pendingLongPress = longPress
+                        showNumberSelection(elements)
+                    }
+                }
+                return
+            }
+        }
+
+        overlayText?.showText("「$query」が見つかりません")
     }
 
     private fun showNumberSelection(elements: List<ElementFinder.FoundElement>) {
@@ -267,7 +414,8 @@ class GestureService : AccessibilityService() {
         if (number != null && number in 1..matches.size) {
             val element = matches[number - 1]
             clearPendingMatches()
-            tapElement(element, "番号選択タップ")
+            val actionLabel = if (pendingLongPress) "番号選択長押し" else "番号選択タップ"
+            gestureElement(element, pendingLongPress, actionLabel)
         } else {
             // 認識できない入力→リスト再表示
             showNumberSelection(matches)
@@ -293,15 +441,19 @@ class GestureService : AccessibilityService() {
 
     private fun clearPendingMatches() {
         pendingMatches = null
+        pendingLongPress = false
         overlayText?.hide()
     }
 
-    /** 要素の中心をタップする（要素タップ・番号選択で共通） */
-    private fun tapElement(element: ElementFinder.FoundElement, label: String) {
-        val gesture = GestureExecutor.createTapAt(
-            element.bounds.exactCenterX(),
-            element.bounds.exactCenterY()
-        )
+    /** 要素の中心にタップまたは長押しを実行する */
+    private fun gestureElement(element: ElementFinder.FoundElement, longPress: Boolean, label: String) {
+        val x = element.bounds.exactCenterX()
+        val y = element.bounds.exactCenterY()
+        val gesture = if (longPress) {
+            GestureExecutor.createLongPressAt(x, y)
+        } else {
+            GestureExecutor.createTapAt(x, y)
+        }
         dispatchGestureWithLog(gesture, "$label: ${element.text}")
     }
 

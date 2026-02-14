@@ -16,7 +16,7 @@ import android.util.Log
  */
 class VoiceRecognizer(
     private val context: Context,
-    private val onResult: (String) -> Unit,
+    private val onResult: (List<String>) -> Unit,
     private val onStatusChanged: (Boolean) -> Unit
 ) {
     companion object {
@@ -30,7 +30,7 @@ class VoiceRecognizer(
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
     }
 
     private val listener = object : RecognitionListener {
@@ -54,10 +54,10 @@ class VoiceRecognizer(
 
         override fun onResults(results: Bundle?) {
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            val text = matches?.firstOrNull() ?: ""
-            if (text.isNotEmpty()) {
-                Log.d(TAG, "認識結果: $text")
-                onResult(text)
+                ?.filter { it.isNotEmpty() } ?: emptyList()
+            if (matches.isNotEmpty()) {
+                Log.d(TAG, "認識結果: ${matches.joinToString(" / ")}")
+                onResult(matches)
             }
             // 結果取得後も継続リスニング
             if (isListening) {

@@ -1,6 +1,7 @@
 package com.voicegesture.app
 
 import android.graphics.Rect
+import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -57,6 +58,90 @@ object ElementFinder {
         val results = mutableListOf<FoundElement>()
         searchNode(root, normalize(query), results)
         return results
+    }
+
+    /** 全ウィンドウのクリック可能な要素をダンプする（デバッグ用） */
+    fun dumpAllElements(windows: List<AccessibilityWindowInfo>): List<String> {
+        val lines = mutableListOf<String>()
+        for (window in windows) {
+            val root = window.root ?: continue
+            dumpNode(root, lines, depth = 0)
+            root.recycle()
+        }
+        lines.forEachIndexed { i, line -> Log.d("ElementDump", "[$i] $line") }
+        return lines
+    }
+
+    private fun dumpNode(node: AccessibilityNodeInfo, lines: MutableList<String>, depth: Int) {
+        if (node.isVisibleToUser) {
+            val text = node.text?.toString() ?: ""
+            val desc = node.contentDescription?.toString() ?: ""
+            val cls = node.className?.toString()?.substringAfterLast('.') ?: ""
+            val clickable = node.isClickable
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+
+            // クリック可能 or テキスト/説明あり の要素のみ出力
+            if (clickable || text.isNotEmpty() || desc.isNotEmpty()) {
+                val indent = "  ".repeat(depth)
+                val flags = buildList {
+                    if (clickable) add("clickable")
+                    if (node.isLongClickable) add("longClickable")
+                }.joinToString(",")
+                val label = when {
+                    text.isNotEmpty() && desc.isNotEmpty() -> "text=\"$text\" desc=\"$desc\""
+                    text.isNotEmpty() -> "text=\"$text\""
+                    desc.isNotEmpty() -> "desc=\"$desc\""
+                    else -> "(no text)"
+                }
+                lines.add("$indent$cls [$flags] $label bounds=$bounds")
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            dumpNode(child, lines, depth + 1)
+            child.recycle()
+        }
+    }
+
+    /** 全ウィンドウからテキストなし＋クリック可能な要素を収集する */
+    fun findClickableIconsAllWindows(windows: List<AccessibilityWindowInfo>): List<FoundElement> {
+        val results = mutableListOf<FoundElement>()
+        for (window in windows) {
+            val root = window.root ?: continue
+            collectClickableIcons(root, results)
+            root.recycle()
+        }
+        return results
+    }
+
+    private fun collectClickableIcons(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
+        if (node.isVisibleToUser && node.isClickable) {
+            val text = node.text?.toString() ?: ""
+            val desc = node.contentDescription?.toString() ?: ""
+
+            // テキスト表示がない要素のみ（contentDescriptionはあってもOK）
+            if (text.isEmpty()) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    val cls = node.className?.toString()?.substringAfterLast('.') ?: "Unknown"
+                    val displayText = if (desc.isNotEmpty()) {
+                        "$cls desc=\"$desc\""
+                    } else {
+                        "$cls (${bounds.centerX()}, ${bounds.centerY()})"
+                    }
+                    results.add(FoundElement(displayText, bounds))
+                }
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectClickableIcons(child, results)
+            child.recycle()
+        }
     }
 
     private fun searchNode(

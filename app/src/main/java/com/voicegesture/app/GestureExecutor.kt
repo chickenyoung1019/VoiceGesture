@@ -7,18 +7,16 @@ import android.graphics.Path
 object GestureExecutor {
 
     // 画面中央を基準にする（実行時にサービスから渡す）
-    fun create(command: GestureCommand, screenWidth: Int, screenHeight: Int): GestureDescription {
+    fun create(command: GestureCommand, screenWidth: Int, screenHeight: Int, swipeRatio: Float = 0.25f): GestureDescription {
         val centerX = screenWidth / 2f
         val centerY = screenHeight / 2f
-        val swipeDistance = screenHeight / 4f // スワイプ距離: 画面高さの1/4
+        val swipeDistance = screenHeight * swipeRatio
 
         return when (command) {
             GestureCommand.SWIPE_UP -> createSwipe(centerX, centerY + swipeDistance / 2, centerX, centerY - swipeDistance / 2)
             GestureCommand.SWIPE_DOWN -> createSwipe(centerX, centerY - swipeDistance / 2, centerX, centerY + swipeDistance / 2)
             GestureCommand.SWIPE_LEFT -> createSwipe(centerX + swipeDistance / 2, centerY, centerX - swipeDistance / 2, centerY)
             GestureCommand.SWIPE_RIGHT -> createSwipe(centerX - swipeDistance / 2, centerY, centerX + swipeDistance / 2, centerY)
-            GestureCommand.TAP -> createTap(centerX, centerY)
-            GestureCommand.LONG_PRESS -> createTap(centerX, centerY, durationMs = 1000)
             GestureCommand.PINCH_IN -> createPinch(centerX, centerY, swipeDistance, isZoomIn = false)
             GestureCommand.PINCH_OUT -> createPinch(centerX, centerY, swipeDistance, isZoomIn = true)
             else -> throw IllegalArgumentException("グローバルアクションはGestureExecutorでは処理しない")
@@ -37,6 +35,9 @@ object GestureExecutor {
 
     /** 指定座標にタップするGestureDescriptionを生成する（要素タップ用） */
     fun createTapAt(x: Float, y: Float): GestureDescription = createTap(x, y)
+
+    /** 指定座標を長押しするGestureDescriptionを生成する（要素長押し用） */
+    fun createLongPressAt(x: Float, y: Float): GestureDescription = createTap(x, y, durationMs = 1000)
 
     /** タップ/長押し共通: 同じ座標を押す時間だけ異なる */
     private fun createTap(x: Float, y: Float, durationMs: Long = 50): GestureDescription {
