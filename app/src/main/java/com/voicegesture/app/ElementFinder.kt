@@ -60,6 +60,39 @@ object ElementFinder {
         return results
     }
 
+    /** 全ウィンドウからテキストなし＋descなし＋クリック可能な要素を収集する（番号オーバーレイ用） */
+    fun findNoDescIconsAllWindows(windows: List<AccessibilityWindowInfo>): List<FoundElement> {
+        val results = mutableListOf<FoundElement>()
+        for (window in windows) {
+            val root = window.root ?: continue
+            collectNoDescIcons(root, results)
+            root.recycle()
+        }
+        return results
+    }
+
+    private fun collectNoDescIcons(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
+        if (node.isVisibleToUser && node.isClickable) {
+            val text = node.text?.toString() ?: ""
+            val desc = node.contentDescription?.toString() ?: ""
+
+            if (text.isEmpty() && desc.isEmpty()) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    val cls = node.className?.toString()?.substringAfterLast('.') ?: "Unknown"
+                    results.add(FoundElement("$cls (${bounds.centerX()}, ${bounds.centerY()})", bounds))
+                }
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectNoDescIcons(child, results)
+            child.recycle()
+        }
+    }
+
     /** 全ウィンドウのクリック可能な要素をダンプする（デバッグ用） */
     fun dumpAllElements(windows: List<AccessibilityWindowInfo>): List<String> {
         val lines = mutableListOf<String>()

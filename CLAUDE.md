@@ -24,9 +24,11 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
   1. オーバーレイ表示（番号選択モード中はスキップ）
   2. タイムアウトリセット
   3. 停止コマンド判定 → 停止して return
-  4. 番号選択モード中 → handleNumberSelection() → return
-  5. CommandParser.parse() → ParseResult
-  6. ParseResult.Command → GestureExecutor / performGlobalAction
+  4. アイコン番号選択モード中 → handleIconSelection() → return
+  4b. 「ボタン一覧」→ showIconOverlay() → return
+  5. 番号選択モード中 → handleNumberSelection() → return
+  6. CommandParser.parse() → ParseResult
+  7. ParseResult.Command → GestureExecutor / performGlobalAction
      ParseResult.ElementTap → ElementFinder → dispatchGesture
 ```
 
@@ -41,6 +43,7 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 | `CommandParser.kt` | 音声テキスト → `ParseResult`（`Command` / `ElementTap`）変換 |
 | `FloatingButtonManager.kt` | フローティングボタン表示・ドラッグ・タップ（TYPE_ACCESSIBILITY_OVERLAY） |
 | `OverlayTextManager.kt` | 認識テキスト・番号選択リストのオーバーレイ表示 |
+| `OverlayBadgeManager.kt` | 番号バッジオーバーレイ表示（「ボタン一覧」用） |
 | `ElementFinder.kt` | AccessibilityNodeツリー検索 + 誤変換正規化（normalizeMap） |
 
 ## 音声コマンド一覧
@@ -58,6 +61,7 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 | 最近のアプリ | 進む/履歴/最近 | GLOBAL_ACTION_RECENTS |
 | 通知(トグル) | 通知 | GLOBAL_ACTION_NOTIFICATIONS ↔ BACK |
 | 停止 | 停止/終了/ストップ | stopListening()（CommandParser外で判定） |
+| ボタン一覧 | ボタン一覧 | 番号バッジオーバーレイ → 番号でタップ |
 
 ## 要素タップの仕組み
 

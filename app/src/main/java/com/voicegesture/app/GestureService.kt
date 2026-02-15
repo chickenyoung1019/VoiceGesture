@@ -32,6 +32,7 @@ class GestureService : AccessibilityService() {
     private var voiceRecognizer: VoiceRecognizer? = null
     private var floatingButton: FloatingButtonManager? = null
     private var overlayText: OverlayTextManager? = null
+    private var overlayBadge: OverlayBadgeManager? = null
     private var screenWidth = 1080
     private var screenHeight = 1920
 
@@ -48,6 +49,7 @@ class GestureService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         overlayText = OverlayTextManager(this)
+        overlayBadge = OverlayBadgeManager(this)
         updateScreenSize()
         Log.d(TAG, "サービス接続完了")
     }
@@ -63,6 +65,8 @@ class GestureService : AccessibilityService() {
     override fun onDestroy() {
         stopListening()
         hideFloatingButton()
+        overlayBadge?.hide()
+        overlayBadge = null
         overlayText?.hide()
         overlayText = null
         instance = null
@@ -99,6 +103,7 @@ class GestureService : AccessibilityService() {
 
     fun stopListening() {
         cancelTimeout()
+        exitIconMode()
         clearPendingMatches()
         exitScrollMode()
         resetDumpState()
@@ -175,11 +180,15 @@ class GestureService : AccessibilityService() {
     // スクロールモード
     private var scrollMode = false
 
+    // アイコン番号選択モード（「ボタン一覧」で発動）
+    private var iconMode = false
+    private var pendingIcons: List<ElementFinder.FoundElement>? = null
+
     private fun handleVoiceResult(candidates: List<String>) {
         val text = candidates.first()
 
         // モード中はオーバーレイ表示をスキップ
-        if (pendingMatches == null && !scrollMode) {
+        if (pendingMatches == null && !scrollMode && !iconMode) {
             overlayText?.showText("「$text」")
         }
         resetTimeout()
@@ -194,6 +203,22 @@ class GestureService : AccessibilityService() {
         // デバッグ: 要素一覧ダンプ
         if (text.contains("要素一覧") || text.contains("要素リスト")) {
             dumpElements()
+            return
+        }
+
+        // アイコン番号選択モード中の処理
+        if (iconMode) {
+            handleIconSelection(text)
+            return
+        }
+
+        // 「ボタン一覧」コマンド判定
+        val tLower = text.lowercase()
+        if (tLower.contains("ボタン一覧") || tLower.contains("ボタンいちらん")
+            || tLower.contains("ぼたん一覧") || tLower.contains("ぼたんいちらん")
+            || (tLower.contains("ボタン") && tLower.contains("一覧"))
+            || (tLower.contains("ぼたん") && tLower.contains("いちらん"))) {
+            showIconOverlay()
             return
         }
 
@@ -348,6 +373,61 @@ class GestureService : AccessibilityService() {
     private fun resetDumpState() {
         dumpIcons = null
         dumpPage = 0
+    }
+
+    // --- アイコン番号選択モード（「ボタン一覧」） ---
+
+    /** descなし＋テキストなしのクリック可能要素を収集し、番号バッジを表示する */
+    private fun showIconOverlay() {
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) {
+            overlayText?.showText("画面情報を取得できません")
+            return
+        }
+
+        val icons = ElementFinder.findNoDescIconsAllWindows(allWindows)
+        if (icons.isEmpty()) {
+            overlayText?.showText("対象のボタンがありません")
+            return
+        }
+
+        pendingIcons = icons
+        iconMode = true
+        overlayBadge?.show(icons)
+        overlayText?.showText("番号でタップ・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
+        Log.d(TAG, "アイコンオーバーレイ表示: ${icons.size}件")
+    }
+
+    /** アイコン番号選択モード中の入力を処理する */
+    private fun handleIconSelection(text: String) {
+        val t = text.lowercase()
+        val icons = pendingIcons ?: return
+
+        // キャンセル
+        if (t.contains("キャンセル") || t.contains("やめ")) {
+            exitIconMode()
+            overlayText?.showText("キャンセルしました")
+            return
+        }
+
+        // 番号判定
+        val number = parseNumber(t)
+        if (number != null && number in 1..icons.size) {
+            val element = icons[number - 1]
+            exitIconMode()
+            gestureElement(element, longPress = false, "アイコンタップ")
+        } else {
+            // 認識できない入力 → ヘルプ再表示
+            overlayText?.showText("番号でタップ・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
+        }
+    }
+
+    /** アイコン番号選択モードを終了する */
+    private fun exitIconMode() {
+        iconMode = false
+        pendingIcons = null
+        overlayBadge?.hide()
+        overlayText?.hide()
     }
 
     // 番号選択モード用
