@@ -62,7 +62,7 @@ object ElementFinder {
         return results
     }
 
-    /** 全ウィンドウからテキストなし＋descなし＋クリック可能な要素を収集する（番号オーバーレイ用） */
+    /** 全ウィンドウからテキストなし＋descなしの操作対象要素を収集する（番号オーバーレイ用） */
     fun findNoDescIconsAllWindows(windows: List<AccessibilityWindowInfo>): List<FoundElement> {
         val results = mutableListOf<FoundElement>()
         for (window in windows) {
@@ -74,16 +74,23 @@ object ElementFinder {
     }
 
     private fun collectNoDescIcons(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
-        if (node.isVisibleToUser && node.isClickable) {
+        if (node.isVisibleToUser) {
             val text = node.text?.toString() ?: ""
             val desc = node.contentDescription?.toString() ?: ""
+            val resId = node.viewIdResourceName?.substringAfterLast('/') ?: ""
 
-            if (text.isEmpty() && desc.isEmpty()) {
+            // clickable、またはリソースIDを持つ要素（text/descが両方空のもの）
+            if (text.isEmpty() && desc.isEmpty() && (node.isClickable || resId.isNotEmpty())) {
                 val bounds = Rect()
                 node.getBoundsInScreen(bounds)
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     val cls = node.className?.toString()?.substringAfterLast('.') ?: "Unknown"
-                    results.add(FoundElement("$cls (${bounds.centerX()}, ${bounds.centerY()})", bounds))
+                    val displayText = if (resId.isNotEmpty()) {
+                        "$cls id=$resId"
+                    } else {
+                        "$cls (${bounds.centerX()}, ${bounds.centerY()})"
+                    }
+                    results.add(FoundElement(displayText, bounds))
                 }
             }
         }
