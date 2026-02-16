@@ -1,6 +1,8 @@
 package com.voicegesture.app
 
 import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -91,6 +93,81 @@ object ElementFinder {
             collectNoDescIcons(child, results)
             child.recycle()
         }
+    }
+
+    /** 全ウィンドウから編集可能なテキストフィールドを収集する（入力モード用） */
+    fun findEditTextsAllWindows(windows: List<AccessibilityWindowInfo>): List<FoundElement> {
+        val results = mutableListOf<FoundElement>()
+        for (window in windows) {
+            val root = window.root ?: continue
+            collectEditTexts(root, results)
+            root.recycle()
+        }
+        return results
+    }
+
+    private fun collectEditTexts(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
+        if (node.isVisibleToUser && node.isEditable) {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                val text = node.text?.toString() ?: ""
+                val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    node.hintText?.toString() ?: ""
+                } else {
+                    ""
+                }
+                val displayText = when {
+                    hint.isNotEmpty() -> hint
+                    text.isNotEmpty() -> text
+                    else -> {
+                        val cls = node.className?.toString()?.substringAfterLast('.') ?: "EditText"
+                        "$cls (${bounds.centerX()}, ${bounds.centerY()})"
+                    }
+                }
+                results.add(FoundElement(displayText, bounds))
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectEditTexts(child, results)
+            child.recycle()
+        }
+    }
+
+    /** 指定された範囲に一致する編集可能ノードにテキストを設定する */
+    fun setTextByBounds(windows: List<AccessibilityWindowInfo>, targetBounds: Rect, text: String): Boolean {
+        for (window in windows) {
+            val root = window.root ?: continue
+            val result = findAndSetText(root, targetBounds, text)
+            root.recycle()
+            if (result) return true
+        }
+        return false
+    }
+
+    private fun findAndSetText(node: AccessibilityNodeInfo, targetBounds: Rect, text: String): Boolean {
+        if (node.isVisibleToUser && node.isEditable) {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds == targetBounds) {
+                val args = Bundle()
+                args.putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    text
+                )
+                return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val result = findAndSetText(child, targetBounds, text)
+            child.recycle()
+            if (result) return true
+        }
+        return false
     }
 
     /** 全ウィンドウのクリック可能な要素をダンプする（デバッグ用） */

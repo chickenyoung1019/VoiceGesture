@@ -3,6 +3,7 @@ package com.voicegesture.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
@@ -104,6 +105,7 @@ class GestureService : AccessibilityService() {
     fun stopListening() {
         cancelTimeout()
         exitIconMode()
+        exitInputMode()
         clearPendingMatches()
         exitScrollMode()
         resetDumpState()
@@ -184,11 +186,16 @@ class GestureService : AccessibilityService() {
     private var iconMode = false
     private var pendingIcons: List<ElementFinder.FoundElement>? = null
 
+    // 入力モード（「入力」で発動）
+    private var inputMode = false
+    private var pendingEditTexts: List<ElementFinder.FoundElement>? = null
+    private var selectedEditTextBounds: Rect? = null
+
     private fun handleVoiceResult(candidates: List<String>) {
         val text = candidates.first()
 
         // モード中はオーバーレイ表示をスキップ
-        if (pendingMatches == null && !scrollMode && !iconMode) {
+        if (pendingMatches == null && !scrollMode && !iconMode && !inputMode) {
             overlayText?.showText("「$text」")
         }
         resetTimeout()
@@ -212,6 +219,12 @@ class GestureService : AccessibilityService() {
             return
         }
 
+        // 入力モード中の処理
+        if (inputMode) {
+            handleInputMode(text)
+            return
+        }
+
         // 「ボタン一覧」コマンド判定
         val tLower = text.lowercase()
         if (tLower.contains("ボタン一覧") || tLower.contains("ボタンいちらん")
@@ -219,6 +232,12 @@ class GestureService : AccessibilityService() {
             || (tLower.contains("ボタン") && tLower.contains("一覧"))
             || (tLower.contains("ぼたん") && tLower.contains("いちらん"))) {
             showIconOverlay()
+            return
+        }
+
+        // 「入力」コマンド判定
+        if (tLower.contains("入力")) {
+            showInputOverlay()
             return
         }
 
@@ -426,6 +445,99 @@ class GestureService : AccessibilityService() {
     private fun exitIconMode() {
         iconMode = false
         pendingIcons = null
+        overlayBadge?.hide()
+        overlayText?.hide()
+    }
+
+    // --- 入力モード（「入力」） ---
+
+    /** 編集可能なテキストフィールドを収集し、番号バッジを表示する */
+    private fun showInputOverlay() {
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) {
+            overlayText?.showText("画面情報を取得できません")
+            return
+        }
+
+        val editTexts = ElementFinder.findEditTextsAllWindows(allWindows)
+        if (editTexts.isEmpty()) {
+            overlayText?.showText("入力欄がありません")
+            return
+        }
+
+        if (editTexts.size == 1) {
+            // 1件のみ → 即座にテキスト入力待ちへ
+            selectedEditTextBounds = editTexts[0].bounds
+            inputMode = true
+            overlayText?.showText("テキストを話してください・キャンセルで終了", autoDismissMs = 0)
+            Log.d(TAG, "入力モード開始（1件: ${editTexts[0].text}）")
+            return
+        }
+
+        pendingEditTexts = editTexts
+        inputMode = true
+        overlayBadge?.show(editTexts)
+        overlayText?.showText("番号で入力欄を選択・キャンセルで終了（${editTexts.size}件）", autoDismissMs = 0)
+        Log.d(TAG, "入力モードオーバーレイ表示: ${editTexts.size}件")
+    }
+
+    /** 入力モード中の入力を処理する */
+    private fun handleInputMode(text: String) {
+        val t = text.lowercase()
+
+        // キャンセル
+        if (t.contains("キャンセル") || t.contains("やめ")) {
+            exitInputMode()
+            overlayText?.showText("キャンセルしました")
+            return
+        }
+
+        // テキスト入力待ち状態（EditText選択済み）
+        if (selectedEditTextBounds != null) {
+            performSetText(text)
+            return
+        }
+
+        // 番号選択（入力欄選択中）
+        val editTexts = pendingEditTexts ?: return
+        val number = parseNumber(t)
+        if (number != null && number in 1..editTexts.size) {
+            val element = editTexts[number - 1]
+            selectedEditTextBounds = element.bounds
+            overlayBadge?.hide()
+            pendingEditTexts = null
+            overlayText?.showText("「${element.text}」にテキストを話してください・キャンセルで終了", autoDismissMs = 0)
+        } else {
+            overlayText?.showText("番号で入力欄を選択・キャンセルで終了（${editTexts.size}件）", autoDismissMs = 0)
+        }
+    }
+
+    /** 選択済みEditTextにテキストを設定する */
+    private fun performSetText(text: String) {
+        val bounds = selectedEditTextBounds ?: return
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) {
+            overlayText?.showText("画面情報を取得できません")
+            exitInputMode()
+            return
+        }
+
+        val success = ElementFinder.setTextByBounds(allWindows, bounds, text)
+        exitInputMode()
+        if (success) {
+            overlayText?.showText("「$text」を入力しました")
+            Log.d(TAG, "テキスト入力成功: $text")
+        } else {
+            overlayText?.showText("入力に失敗しました")
+            Log.d(TAG, "テキスト入力失敗: $text")
+        }
+    }
+
+    /** 入力モードを終了する */
+    private fun exitInputMode() {
+        inputMode = false
+        pendingEditTexts = null
+        selectedEditTextBounds = null
         overlayBadge?.hide()
         overlayText?.hide()
     }
