@@ -584,10 +584,8 @@ class GestureService : AccessibilityService() {
     private fun showNumberSelection(elements: List<ElementFinder.FoundElement>) {
         val limited = elements.take(5)
         pendingMatches = limited
-        val listText = limited.mapIndexed { i, el ->
-            "${i + 1}. ${el.text}"
-        }.joinToString("\n")
-        overlayText?.showText("番号で選択:\n$listText", autoDismissMs = 0)
+        overlayBadge?.show(limited)
+        overlayText?.showText("番号で選択・キャンセルで終了（${limited.size}件）", autoDismissMs = 0)
     }
 
     private fun handleNumberSelection(text: String) {
@@ -634,6 +632,7 @@ class GestureService : AccessibilityService() {
     private fun clearPendingMatches() {
         pendingMatches = null
         pendingLongPress = false
+        overlayBadge?.hide()
         overlayText?.hide()
     }
 
