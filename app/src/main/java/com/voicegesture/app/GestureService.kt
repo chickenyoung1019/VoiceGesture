@@ -133,7 +133,7 @@ class GestureService : AccessibilityService() {
         floatingButton = FloatingButtonManager(
             context = this,
             onToggle = { toggleFromFloatingButton() },
-            onLongPress = { dumpElements() }
+            onLongPress = { showDumpOverlay() }
         )
         floatingButton?.show()
         floatingButton?.updateState(isListening)
@@ -241,8 +241,8 @@ class GestureService : AccessibilityService() {
             return
         }
 
-        // 「入力」コマンド判定
-        if (tLower.contains("入力")) {
+        // 「入力モード」コマンド判定
+        if (tLower.contains("入力モード")) {
             showInputOverlay()
             return
         }

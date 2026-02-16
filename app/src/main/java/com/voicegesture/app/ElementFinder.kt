@@ -18,14 +18,12 @@ object ElementFinder {
      * クエリとUI要素テキスト双方に適用し、同音異字や漢字/ひらがな差を吸収する。
      */
     private val normalizeMap = listOf(
-        // 同音異字（音声認識の誤変換）
-        "洗濯" to "選択",
-        "変換" to "返還",  // 例
-        // 漢字 → ひらがな統一
+        // 漢字 → ひらがな統一（音声認識が漢字変換、UI側がひらがなのケース）
         "全て" to "すべて",
         "全部" to "すべて",
         "貼り付け" to "はりつけ",
         "切り取り" to "きりとり",
+        "探す" to "さがす",
     )
 
     /** テキストを正規化する（誤変換・表記ゆれを吸収） */
@@ -74,7 +72,7 @@ object ElementFinder {
     }
 
     private fun collectNoDescIcons(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
-        if (node.isVisibleToUser && node.isClickable) {
+        if (node.isVisibleToUser && isActionable(node)) {
             val text = node.text?.toString() ?: ""
             val desc = node.contentDescription?.toString() ?: ""
 
@@ -106,8 +104,33 @@ object ElementFinder {
         return results
     }
 
+    /** ノードがEditText系クラスかどうか判定する */
+    private fun isEditTextClass(node: AccessibilityNodeInfo): Boolean {
+        val cls = node.className?.toString() ?: return false
+        return cls.contains("EditText") || cls.contains("AutoCompleteTextView")
+    }
+
+    /** ノードがACTION_SET_TEXTをサポートするか判定する */
+    private fun supportsSetText(node: AccessibilityNodeInfo): Boolean {
+        return node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+    }
+
+    /** ノードが入力欄として扱えるかどうか判定する（未フォーカスのEditTextも含む） */
+    private fun isInputField(node: AccessibilityNodeInfo): Boolean {
+        if (node.isEditable) return true
+        if (supportsSetText(node)) return true
+        // クラス名がEditText系で、フォーカス可能またはクリック可能なら対象
+        if (isEditTextClass(node) && (node.isFocusable || node.isClickable)) return true
+        // hintTextを持つクリック可能なノード（カスタム検索バー等）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isClickable) {
+            val hint = node.hintText?.toString() ?: ""
+            if (hint.isNotEmpty()) return true
+        }
+        return false
+    }
+
     private fun collectEditTexts(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
-        if (node.isVisibleToUser && node.isEditable) {
+        if (node.isVisibleToUser && isInputField(node)) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             if (bounds.width() > 0 && bounds.height() > 0) {
@@ -148,10 +171,15 @@ object ElementFinder {
     }
 
     private fun findAndSetText(node: AccessibilityNodeInfo, targetBounds: Rect, text: String): Boolean {
-        if (node.isVisibleToUser && node.isEditable) {
+        if (node.isVisibleToUser && isInputField(node)) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             if (bounds == targetBounds) {
+                // 未フォーカス（isEditableでない）場合はフォーカスを当てる
+                if (!node.isEditable) {
+                    node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
                 val args = Bundle()
                 args.putCharSequence(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -226,8 +254,13 @@ object ElementFinder {
         return results
     }
 
+    /** ノードが操作可能か判定する（clickable, longClickable, checkable） */
+    private fun isActionable(node: AccessibilityNodeInfo): Boolean {
+        return node.isClickable || node.isLongClickable || node.isCheckable
+    }
+
     private fun collectClickableIcons(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
-        if (node.isVisibleToUser && node.isClickable) {
+        if (node.isVisibleToUser && isActionable(node)) {
             val text = node.text?.toString() ?: ""
             val desc = node.contentDescription?.toString() ?: ""
 
