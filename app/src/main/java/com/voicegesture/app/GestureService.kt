@@ -108,7 +108,7 @@ class GestureService : AccessibilityService() {
         exitInputMode()
         clearPendingMatches()
         exitScrollMode()
-        resetDumpState()
+        exitDumpMode()
         voiceRecognizer?.stop()
         voiceRecognizer = null
         floatingButton?.updateState(false)
@@ -147,7 +147,7 @@ class GestureService : AccessibilityService() {
     val isFloatingButtonShowing: Boolean get() = floatingButton?.isShowing == true
 
     private fun toggleFromFloatingButton() {
-        resetDumpState()
+        exitDumpMode()
         if (isListening) stopListening() else startListening()
         notifyListeningToggled()
     }
@@ -195,7 +195,7 @@ class GestureService : AccessibilityService() {
         val text = candidates.first()
 
         // モード中はオーバーレイ表示をスキップ
-        if (pendingMatches == null && !scrollMode && !iconMode && !inputMode) {
+        if (pendingMatches == null && !scrollMode && !iconMode && !inputMode && !dumpMode) {
             overlayText?.showText("「$text」")
         }
         resetTimeout()
@@ -207,9 +207,15 @@ class GestureService : AccessibilityService() {
             return
         }
 
-        // デバッグ: 要素一覧ダンプ
+        // デバッグ: 要素一覧
         if (text.contains("要素一覧") || text.contains("要素リスト")) {
-            dumpElements()
+            showDumpOverlay()
+            return
+        }
+
+        // 要素一覧モード中の処理
+        if (dumpMode) {
+            handleDumpSelection(text)
             return
         }
 
@@ -335,29 +341,12 @@ class GestureService : AccessibilityService() {
         overlayText?.hide()
     }
 
-    // アイコン調査用ページング
-    private var dumpIcons: List<ElementFinder.FoundElement>? = null
-    private var dumpPage = 0
-    private val dumpPageSize = 8
+    // 要素一覧モード（デバッグ用）
+    private var dumpMode = false
+    private var pendingDumpElements: List<ElementFinder.FoundElement>? = null
 
-    /** テキストなし＋クリック可能な要素の一覧を表示する（調査用・ページ送り対応） */
-    private fun dumpElements() {
-        val existing = dumpIcons
-        if (existing != null) {
-            // 既に表示中 → 次ページ
-            dumpPage++
-            if (dumpPage * dumpPageSize >= existing.size) {
-                // 最終ページを超えたらリセット
-                dumpIcons = null
-                dumpPage = 0
-                overlayText?.showText("一覧終了")
-                return
-            }
-            showDumpPage(existing)
-            return
-        }
-
-        // 新規取得
+    /** クリック可能な要素にバッジを表示する（調査用） */
+    private fun showDumpOverlay() {
         val allWindows = windows
         if (allWindows.isNullOrEmpty()) {
             overlayText?.showText("画面情報を取得できません")
@@ -366,32 +355,46 @@ class GestureService : AccessibilityService() {
 
         val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
         if (icons.isEmpty()) {
-            overlayText?.showText("テキストなしボタンはありません")
+            overlayText?.showText("対象の要素がありません")
             return
         }
 
-        dumpIcons = icons
-        dumpPage = 0
-        showDumpPage(icons)
+        pendingDumpElements = icons
+        dumpMode = true
+        overlayBadge?.show(icons)
+        overlayText?.showText("番号で詳細表示・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
+        Log.d(TAG, "要素一覧オーバーレイ表示: ${icons.size}件")
     }
 
-    private fun showDumpPage(icons: List<ElementFinder.FoundElement>) {
-        val start = dumpPage * dumpPageSize
-        val end = minOf(start + dumpPageSize, icons.size)
-        val page = icons.subList(start, end)
-        val totalPages = (icons.size + dumpPageSize - 1) / dumpPageSize
+    /** 要素一覧モード中の入力を処理する */
+    private fun handleDumpSelection(text: String) {
+        val t = text.lowercase()
+        val icons = pendingDumpElements ?: return
 
-        val listText = page.mapIndexed { i, el ->
-            "${start + i + 1}. ${el.text}"
-        }.joinToString("\n")
-        val header = "アイコン一覧 (${dumpPage + 1}/$totalPages, 全${icons.size}件)"
-        val footer = if (dumpPage + 1 < totalPages) "長押し→次ページ" else "長押し→終了"
-        overlayText?.showText("$header\n$listText\n$footer", autoDismissMs = 0)
+        // キャンセル
+        if (t.contains("キャンセル") || t.contains("やめ")) {
+            exitDumpMode()
+            overlayText?.showText("キャンセルしました")
+            return
+        }
+
+        // 番号判定 → 詳細表示（バッジは維持）
+        val number = parseNumber(t)
+        if (number != null && number in 1..icons.size) {
+            val el = icons[number - 1]
+            val detail = "${number}. ${el.text}\nbounds=${el.bounds}"
+            overlayText?.showText(detail, autoDismissMs = 0)
+        } else {
+            overlayText?.showText("番号で詳細表示・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
+        }
     }
 
-    private fun resetDumpState() {
-        dumpIcons = null
-        dumpPage = 0
+    /** 要素一覧モードを終了する */
+    private fun exitDumpMode() {
+        dumpMode = false
+        pendingDumpElements = null
+        overlayBadge?.hide()
+        overlayText?.hide()
     }
 
     // --- アイコン番号選択モード（「ボタン一覧」） ---
