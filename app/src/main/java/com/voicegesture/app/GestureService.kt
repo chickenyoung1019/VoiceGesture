@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.Executors
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
@@ -34,6 +35,7 @@ class GestureService : AccessibilityService() {
     private var floatingButton: FloatingButtonManager? = null
     private var overlayText: OverlayTextManager? = null
     private var overlayBadge: OverlayBadgeManager? = null
+    private var llmMatcher: LlmMatcher? = null
     private var screenWidth = 1080
     private var screenHeight = 1920
 
@@ -52,6 +54,11 @@ class GestureService : AccessibilityService() {
         overlayText = OverlayTextManager(this)
         overlayBadge = OverlayBadgeManager(this)
         updateScreenSize()
+        // Gemma3をバックグラウンドで初期化（モデルロードに数秒かかる）
+        Executors.newSingleThreadExecutor().execute {
+            llmMatcher = LlmMatcher(this)
+            Log.d(TAG, "LlmMatcher 準備完了: available=${llmMatcher?.isAvailable}")
+        }
         Log.d(TAG, "サービス接続完了")
     }
 
@@ -70,6 +77,8 @@ class GestureService : AccessibilityService() {
         overlayBadge = null
         overlayText?.hide()
         overlayText = null
+        llmMatcher?.close()
+        llmMatcher = null
         instance = null
         super.onDestroy()
     }
@@ -90,6 +99,7 @@ class GestureService : AccessibilityService() {
         voiceRecognizer = VoiceRecognizer(
             context = this,
             onResult = { candidates -> handleVoiceResult(candidates) },
+            onPartialResult = { partial -> overlayText?.showText("...$partial", autoDismissMs = 0) },
             onStatusChanged = { listening ->
                 sendLocalBroadcast("com.voicegesture.app.STATUS_CHANGED") {
                     putExtra("listening", listening)
@@ -575,6 +585,28 @@ class GestureService : AccessibilityService() {
                     else -> {
                         pendingLongPress = longPress
                         showNumberSelection(elements)
+                    }
+                }
+                return
+            }
+        }
+
+        // 部分一致で見つからなかった場合、Gemma3で全要素から最適な候補を選ぶ
+        val matcher = llmMatcher
+        if (matcher != null && matcher.isAvailable) {
+            val allElements = ElementFinder.findAllClickableElementsAllWindows(allWindows)
+            if (allElements.isNotEmpty()) {
+                Log.d(TAG, "LLMマッチング開始: クエリ「$query」, 候補${allElements.size}件")
+                Executors.newSingleThreadExecutor().execute {
+                    val matched = matcher.findBestMatch(query, allElements.map { it.text })
+                    Handler(Looper.getMainLooper()).post {
+                        if (matched != null) {
+                            val element = allElements.first { it.text == matched }
+                            Log.d(TAG, "LLMマッチ: 「$matched」")
+                            gestureElement(element, longPress, "要素$actionLabel(LLM)")
+                        } else {
+                            overlayText?.showText("「$query」が見つかりません")
+                        }
                     }
                 }
                 return

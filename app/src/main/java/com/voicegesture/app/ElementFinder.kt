@@ -50,6 +50,37 @@ object ElementFinder {
         return results
     }
 
+    /** 全ウィンドウのクリック可能な要素（text or desc あり）をすべて返す（LLMマッチング用） */
+    fun findAllClickableElementsAllWindows(windows: List<AccessibilityWindowInfo>): List<FoundElement> {
+        val results = mutableListOf<FoundElement>()
+        for (window in windows) {
+            val root = window.root ?: continue
+            collectAllClickable(root, results)
+            root.recycle()
+        }
+        return results
+    }
+
+    private fun collectAllClickable(node: AccessibilityNodeInfo, results: MutableList<FoundElement>) {
+        if (node.isVisibleToUser && isActionable(node)) {
+            val text = node.text?.toString() ?: ""
+            val desc = node.contentDescription?.toString() ?: ""
+            val label = text.ifEmpty { desc }
+            if (label.isNotEmpty()) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    results.add(FoundElement(label, bounds))
+                }
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectAllClickable(child, results)
+            child.recycle()
+        }
+    }
+
     /**
      * 単一ノードツリーを再帰探索し、queryに部分一致する可視要素を返す。
      * text と contentDescription の両方を検索対象とする。

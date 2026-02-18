@@ -17,6 +17,7 @@ import android.util.Log
 class VoiceRecognizer(
     private val context: Context,
     private val onResult: (List<String>) -> Unit,
+    private val onPartialResult: (String) -> Unit = {},
     private val onStatusChanged: (Boolean) -> Unit
 ) {
     companion object {
@@ -65,7 +66,11 @@ class VoiceRecognizer(
             }
         }
 
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull { it.isNotEmpty() } ?: return
+            onPartialResult(partial)
+        }
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
