@@ -21,21 +21,24 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 
 ```
 [音声] → VoiceRecognizer → GestureService.handleVoiceResult(candidates)
-  1. オーバーレイ表示（pendingMatches/scrollMode/iconMode/inputMode/dumpMode 中はスキップ）
-  2. タイムアウトリセット
-  3. 停止コマンド判定（CommandParser外） → stopAndNotify() して return
-  4. 「要素一覧/要素リスト」 → showDumpOverlay() して return
+  1. tLower = text.lowercase()
+  2. オーバーレイ表示（pendingMatches/scrollMode/iconMode/inputMode/dumpMode 中はスキップ）
+  3. タイムアウトリセット
+  4. 停止コマンド判定（CommandParser外） → stopAndNotify() して return
   5. dumpMode 中 → handleDumpSelection() して return
   6. iconMode 中 → handleIconSelection() して return
   7. inputMode 中 → handleInputMode() して return
-  8. 「ボタン一覧」系キーワード → showIconOverlay() して return
-  9. 「入力モード」キーワード → showInputOverlay() して return
- 10. pendingMatches != null → handleNumberSelection() して return
- 11. scrollMode 中 → handleScrollMode() して return
- 12. CommandParser.parse(text) → ParseResult
- 13. ブロードキャスト送信（MainActivity 向け）
- 14. ParseResult.Command       → executeCommand()
+  8. 「要素モード」キーワード → showDumpOverlay() して return
+  9. 「ボタンモード」キーワード → showIconOverlay() して return
+ 10. 「入力モード」キーワード → showInputOverlay() して return
+ 11. pendingMatches != null → handleNumberSelection() して return
+ 12. scrollMode 中 → handleScrollMode() して return
+ 13. CommandParser.parse(text) → ParseResult
+ 14. ブロードキャスト送信（MainActivity 向け）
+ 15. ParseResult.Command        → executeCommand()
      ParseResult.ElementGesture → executeElementGesture(query, longPress, candidates)
+     ParseResult.ElementSwipe   → executeElementSwipe(query, direction, candidates)
+     ParseResult.ElementPinch   → executeElementPinch(query, expand, candidates)
      ParseResult.ScrollMode     → enterScrollMode()
      null                       → 何もしない
 ```
@@ -46,12 +49,12 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 |---------|------|
 | `MainActivity.kt` | UI: ON/OFF・状態表示・権限管理・フローティングボタンON/OFF |
 | `GestureService.kt` | AccessibilityService: コマンド実行・音声認識管理・モード管理・オーバーレイ・タイムアウト |
-| `GestureExecutor.kt` | ジェスチャー生成（スワイプ/タップ/長押し/ピンチ） |
+| `GestureExecutor.kt` | ジェスチャー生成（スワイプ/タップ/長押し/ピンチ、要素座標ベース） |
 | `VoiceRecognizer.kt` | SpeechRecognizerラッパー（連続リスニング、オフライン優先） |
-| `CommandParser.kt` | 音声テキスト → `ParseResult`（`Command` / `ElementGesture` / `ScrollMode`）変換 |
+| `CommandParser.kt` | 音声テキスト → `ParseResult`（`Command`/`ElementGesture`/`ElementSwipe`/`ElementPinch`/`ScrollMode`）変換 |
 | `FloatingButtonManager.kt` | フローティングボタン表示・ドラッグ・タップ（TYPE_ACCESSIBILITY_OVERLAY） |
 | `OverlayTextManager.kt` | 認識テキスト・ガイドのオーバーレイ表示 |
-| `OverlayBadgeManager.kt` | 番号バッジオーバーレイ表示（各種モードで共用） |
+| `OverlayBadgeManager.kt` | 番号バッジオーバーレイ表示（単一Canvas View、各種モードで共用） |
 | `ElementFinder.kt` | AccessibilityNodeツリー検索・テキスト正規化（normalizeMap） |
 
 ## 音声コマンド一覧
@@ -60,61 +63,76 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 
 | コマンド | トリガーキーワード | 実装 |
 |---------|-----------------|------|
-| 上スワイプ | 上 + スワイプ/スクロール/フリック | dispatchGesture |
-| 下スワイプ | 下 + スワイプ/スクロール/フリック | dispatchGesture |
-| 左スワイプ | 左 + スワイプ/スクロール/フリック | dispatchGesture |
-| 右スワイプ | 右 + スワイプ/スクロール/フリック | dispatchGesture |
-| ピンチイン | ピンチイン / 縮小 | dispatchGesture |
-| ピンチアウト | ピンチアウト / 拡大 | dispatchGesture |
+| 上スワイプ | 上スワイプ | dispatchGesture |
+| 下スワイプ | 下スワイプ | dispatchGesture |
+| 左スワイプ | 左スワイプ | dispatchGesture |
+| 右スワイプ | 右スワイプ | dispatchGesture |
+| ピンチイン | ピンチイン | dispatchGesture（比率0.4f） |
+| ピンチアウト | ピンチアウト | dispatchGesture（比率0.25f） |
 | ホーム | ホーム | GLOBAL_ACTION_HOME |
 | 戻る | 戻る / バック | GLOBAL_ACTION_BACK |
-| 最近のアプリ | 進む / 履歴 / 最近 | GLOBAL_ACTION_RECENTS |
-| 通知（トグル） | 通知 | GLOBAL_ACTION_NOTIFICATIONS ↔ BACK |
+| 最近のアプリ | 履歴モード | GLOBAL_ACTION_RECENTS |
+| 通知（トグル） | 通知モード | GLOBAL_ACTION_NOTIFICATIONS ↔ BACK |
 | 要素タップ | 〇〇をタップ/タッチ/クリック/押して/押す | ElementFinder → dispatchGesture |
 | 要素長押し | 〇〇を長押し/ロングタップ/ロングプレス | ElementFinder → dispatchGesture |
-| スクロールモード開始 | スワイプ/スクロール/フリック（方向なし） | enterScrollMode() |
+| 要素スワイプ | 〇〇を上/下/左/右にスワイプ | ElementFinder → createSwipeAt() |
+| 要素ピンチ | 〇〇をピンチイン/ピンチアウト | ElementFinder → createPinchAt() |
+| スクロールモード | スクロールモード | enterScrollMode() |
 
 ### CommandParser外で処理するコマンド
 
 | コマンド | トリガーキーワード | 処理 |
 |---------|-----------------|------|
-| 停止 | 停止 / 終了 / ストップ | stopAndNotify()（最優先） |
-| ボタン一覧 | ボタン一覧 / ぼたん一覧 / ぼたんいちらん 等 | showIconOverlay() |
+| 停止 | マイクオフ | stopAndNotify()（最優先、誤爆防止で複合語限定） |
+| ボタンモード | ボタンモード | showIconOverlay() |
 | 入力モード | 入力モード | showInputOverlay() |
-| 要素一覧（デバッグ） | 要素一覧 / 要素リスト | showDumpOverlay() |
+| 要素モード | 要素モード | showDumpOverlay() |
 
 ## モード一覧
 
 ### スクロールモード（scrollMode）
-- **発動**: スワイプ/スクロール/フリック（方向なし）
+- **発動**: 「スクロールモード」のみ（誤爆防止）
 - **動作**: 上/下/左/右を繰り返し発話してスクロール。オーバーレイでガイド表示。
-- **終了**: 「キャンセル」「やめ」
+- **終了**: 「キャンセル」
 
-### ボタン一覧モード（iconMode）
-- **発動**: 「ボタン一覧」系キーワード
-- **対象**: `ElementFinder.findNoDescIconsAllWindows()` — text/desc なし + クリック可能/長押し可能/チェック可能な要素
-- **動作**: 番号バッジを画面上に表示 → 番号を発話するとタップ
-- **終了**: 「キャンセル」「やめ」
+### ボタンモード（iconMode）
+- **発動**: 「ボタンモード」
+- **対象**: `ElementFinder.findClickableIconsAllWindows()` — text なし + クリック可能/長押し可能/チェック可能（descはあってもOK）
+- **動作**: 番号バッジを画面上に表示 → 番号を発話するとタップ → タップ後にdescをオーバーレイ表示（次回から直接descでタップ可能）
+- **リアルタイム更新**: `onAccessibilityEvent`で画面変化を検知し300msデバウンスで自動更新
+- **終了**: 「キャンセル」
 
 ### 入力モード（inputMode）
 - **発動**: 「入力モード」
 - **対象**: `ElementFinder.findEditTextsAllWindows()` — isEditable / ACTION_SET_TEXT / EditTextクラス / hintText持ちクリック可能
 - **動作**:
-  - 1件のみ → 即テキスト待ち（次の発話がそのままテキスト入力）
+  - 1件のみ → 即テキスト待ち
   - 複数件 → 番号バッジ表示 → 番号で欄選択 → テキスト待ち
-  - テキスト入力: ACTION_FOCUS → ACTION_CLICK → ACTION_SET_TEXT
-- **終了**: 「キャンセル」「やめ」
+  - テキスト入力: 発話するたびに追記（連結）、1分タイムアウトで自動確定
+  - 「入力確定」で即確定
+  - キャンセル: テキストありならやり直し、なしなら終了
+  - テキスト確定: ACTION_FOCUS → ACTION_CLICK → ACTION_SET_TEXT
+- **終了**: 「キャンセル」（テキストなし時）
 
 ### 番号選択モード（pendingMatches）
 - **発動**: 要素タップ/長押しで複数件ヒット時に自動発動
 - **動作**: 最大5件を番号バッジ表示 → 番号でタップ/長押し
-- **終了**: 「キャンセル」「やめ」
+- **終了**: 「キャンセル」
 
-### 要素一覧モード（dumpMode）※デバッグ用
-- **発動**: 「要素一覧」「要素リスト」/ フローティングボタン長押し
+### 要素モード（dumpMode）※デバッグ用
+- **発動**: 「要素モード」/ フローティングボタン長押し
 - **対象**: `ElementFinder.findClickableIconsAllWindows()` — text なし + クリック可能
-- **動作**: 番号バッジ表示 → 番号で詳細情報（クラス・bounds）をオーバーレイ表示
-- **終了**: 「キャンセル」「やめ」
+- **動作**: 番号バッジ表示 → 番号で詳細情報（desc・bounds）をオーバーレイ表示
+- **リアルタイム更新**: ボタンモードと同様に300msデバウンス自動更新
+- **終了**: 「キャンセル」
+
+## バッジ表示（OverlayBadgeManager）
+
+- 単一の全画面 `View`（Canvas描画）で全バッジをまとめて描画
+- `WindowManager.addView()` は初回のみ、更新は `invalidate()` のみ（軽量）
+- `refreshBadgeOverlay()` がボタンモード・要素モード共通のバッジ収集・更新関数
+- `showIconOverlay()` / `showDumpOverlay()` はモード設定後に `refreshBadgeOverlay()` を呼ぶ
+- バッジ位置: 要素の上端中央（`getLocationOnScreen()` でCanvas座標系を補正）
 
 ## 要素タップのマッチングロジック
 
@@ -132,11 +150,19 @@ executeElementGesture(query, longPress, candidates)
 - 全ウィンドウ（ポップアップ等含む）のノードツリーを再帰探索
 - `node.text` と `node.contentDescription` 両方を検索対象
 - クエリ側・要素テキスト側の**双方**に `normalizeMap` を適用してから部分一致
+- 同じboundsまたは包含関係のboundsは重複除外（親子ノードの重複対策）
 
 ### 数字パース（parseNumber）
 - アラビア数字優先（1, 2, 3…）
 - 漢数字: 一/二/三/四/五
 - ひらがな: いち/に/さん/よん/し/ご
+
+## GestureExecutorの座標計算
+
+- `createSwipeAt(cx, cy, direction, screenHeight)` — 要素中心座標でスワイプ
+- `createPinchAt(cx, cy, screenHeight, expand)` — 要素中心座標でピンチ（上下対称、画面端clamp）
+- ピンチイン比率 0.4f / ピンチアウト比率 0.25f
+- 全座標を `maxOf(0f, ...)` クランプ（Path bounds negative クラッシュ防止）
 
 ## 音声認識の誤変換対策（normalizeMap）
 

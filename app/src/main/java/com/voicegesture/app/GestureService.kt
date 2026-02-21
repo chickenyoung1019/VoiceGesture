@@ -55,8 +55,41 @@ class GestureService : AccessibilityService() {
         Log.d(TAG, "サービス接続完了")
     }
 
+    // ボタンモード・要素モード中の画面変化検知用デバウンス
+    private val badgeRefreshHandler = Handler(Looper.getMainLooper())
+    private val badgeRefreshRunnable = Runnable { refreshBadgeOverlay() }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 今回はイベント処理不要
+        if (!iconMode && !dumpMode) return
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            // 300msデバウンスでバッジを更新（連続イベントをまとめる）
+            badgeRefreshHandler.removeCallbacks(badgeRefreshRunnable)
+            badgeRefreshHandler.postDelayed(badgeRefreshRunnable, 300)
+        }
+    }
+
+    /**
+     * バッジ収集・表示の共通処理（ボタンモード・要素モード両方で使用）。
+     * showIconOverlay/showDumpOverlayからの初回表示と、
+     * onAccessibilityEventからのリアルタイム更新の両方で呼ばれる。
+     */
+    private fun refreshBadgeOverlay() {
+        val allWindows = windows ?: return
+        val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
+        when {
+            iconMode -> {
+                if (icons.isEmpty()) { exitIconMode(); return }
+                pendingIcons = icons
+            }
+            dumpMode -> {
+                if (icons.isEmpty()) { exitDumpMode(); return }
+                pendingDumpElements = icons
+            }
+            else -> return
+        }
+        overlayBadge?.show(icons)
     }
 
     override fun onInterrupt() {
@@ -367,23 +400,12 @@ class GestureService : AccessibilityService() {
 
     /** クリック可能な要素にバッジを表示する（調査用） */
     private fun showDumpOverlay() {
-        val allWindows = windows
-        if (allWindows.isNullOrEmpty()) {
-            overlayText?.showText("画面情報を取得できません")
-            return
-        }
-
-        val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
-        if (icons.isEmpty()) {
-            overlayText?.showText("対象の要素がありません")
-            return
-        }
-
-        pendingDumpElements = icons
+        if (windows.isNullOrEmpty()) { overlayText?.showText("画面情報を取得できません"); return }
         dumpMode = true
-        overlayBadge?.show(icons)
-        overlayText?.showText("番号で詳細表示・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
-        Log.d(TAG, "要素一覧オーバーレイ表示: ${icons.size}件")
+        refreshBadgeOverlay()
+        if (!dumpMode) { overlayText?.showText("対象の要素がありません"); return }
+        overlayText?.showText("番号で詳細表示・キャンセルで終了（${pendingDumpElements?.size}件）", autoDismissMs = 0)
+        Log.d(TAG, "要素モード開始: ${pendingDumpElements?.size}件")
     }
 
     /** 要素一覧モード中の入力を処理する */
@@ -421,23 +443,12 @@ class GestureService : AccessibilityService() {
 
     /** テキストなしのクリック可能要素を収集し、番号バッジを表示する */
     private fun showIconOverlay() {
-        val allWindows = windows
-        if (allWindows.isNullOrEmpty()) {
-            overlayText?.showText("画面情報を取得できません")
-            return
-        }
-
-        val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
-        if (icons.isEmpty()) {
-            overlayText?.showText("対象のボタンがありません")
-            return
-        }
-
-        pendingIcons = icons
+        if (windows.isNullOrEmpty()) { overlayText?.showText("画面情報を取得できません"); return }
         iconMode = true
-        overlayBadge?.show(icons)
-        overlayText?.showText("番号でタップ・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
-        Log.d(TAG, "アイコンオーバーレイ表示: ${icons.size}件")
+        refreshBadgeOverlay()
+        if (!iconMode) { overlayText?.showText("対象のボタンがありません"); return }
+        overlayText?.showText("番号でタップ・キャンセルで終了（${pendingIcons?.size}件）", autoDismissMs = 0)
+        Log.d(TAG, "ボタンモード開始: ${pendingIcons?.size}件")
     }
 
     /** アイコン番号選択モード中の入力を処理する */
