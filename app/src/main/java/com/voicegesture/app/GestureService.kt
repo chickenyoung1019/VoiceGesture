@@ -174,11 +174,13 @@ class GestureService : AccessibilityService() {
         }
     }
 
-    private val stopKeywords = listOf("停止", "終了", "ストップ")
+    // 誤爆防止: 日常会話・UI要素に登場しにくい複合語のみ使用
+    // 「停止」「終了」「ストップ」は文章中に頻出するため除外
+    private val stopKeywords = listOf("マイクオフ")
 
     /** 停止キーワード判定 */
     private fun isStopCommand(text: String): Boolean =
-        stopKeywords.any { text.lowercase().contains(it) }
+        stopKeywords.any { text.contains(it) }
 
     // スクロールモード
     private var scrollMode = false
@@ -187,10 +189,19 @@ class GestureService : AccessibilityService() {
     private var iconMode = false
     private var pendingIcons: List<ElementFinder.FoundElement>? = null
 
-    // 入力モード（「入力」で発動）
+    // 入力モード（「入力モード」で発動）
     private var inputMode = false
     private var pendingEditTexts: List<ElementFinder.FoundElement>? = null
     private var selectedEditTextBounds: Rect? = null
+    private var pendingInputText: String? = null  // 確定待ちテキスト
+
+    // 入力確定タイマー（1分未入力で自動確定）
+    private val inputConfirmHandler = Handler(Looper.getMainLooper())
+    private val inputConfirmTimeoutMs = 60_000L
+    private val inputConfirmRunnable = Runnable {
+        Log.d(TAG, "入力モード: 1分タイムアウトで自動確定")
+        confirmPendingInput()
+    }
 
     private fun handleVoiceResult(candidates: List<String>) {
         val text = candidates.first()
@@ -275,6 +286,14 @@ class GestureService : AccessibilityService() {
                 commandName = if (result.longPress) "ELEMENT_LONG_PRESS" else "ELEMENT_TAP"
                 commandDisplay = "「${result.query}」を$action"
             }
+            is ParseResult.ElementSwipe -> {
+                commandName = "ELEMENT_SWIPE"
+                commandDisplay = "「${result.query}」を${CommandParser.displayName(result.direction)}"
+            }
+            is ParseResult.ElementPinch -> {
+                commandName = "ELEMENT_PINCH"
+                commandDisplay = "「${result.query}」を${if (result.expand) "ピンチアウト" else "ピンチイン"}"
+            }
             is ParseResult.ScrollMode -> {
                 commandName = "SCROLL_MODE"
                 commandDisplay = "スクロールモード"
@@ -296,6 +315,8 @@ class GestureService : AccessibilityService() {
         when (result) {
             is ParseResult.Command -> executeCommand(result.command)
             is ParseResult.ElementGesture -> executeElementGesture(result.query, result.longPress, candidates)
+            is ParseResult.ElementSwipe -> executeElementSwipe(result.query, result.direction, candidates)
+            is ParseResult.ElementPinch -> executeElementPinch(result.query, result.expand, candidates)
             is ParseResult.ScrollMode -> enterScrollMode()
             null -> { /* 認識不能 */ }
         }
@@ -489,16 +510,36 @@ class GestureService : AccessibilityService() {
     private fun handleInputMode(text: String) {
         val t = text.lowercase()
 
-        // キャンセル
-        if (t.contains("キャンセル")) {
-            exitInputMode()
-            overlayText?.showText("キャンセルしました")
+        // テキスト入力待ち状態（EditText選択済み）
+        if (selectedEditTextBounds != null) {
+            // 確定トリガー（誤爆しにくい複合語）
+            if (t.contains("入力確定")) {
+                confirmPendingInput()
+                return
+            }
+            // キャンセル: テキストありならやり直し、なしなら終了
+            if (t.contains("キャンセル")) {
+                if (pendingInputText != null) {
+                    cancelInputConfirmTimer()
+                    pendingInputText = null
+                    overlayText?.showText("テキストを話してください・「入力確定」で入力・キャンセルで終了", autoDismissMs = 0)
+                } else {
+                    exitInputMode()
+                    overlayText?.showText("キャンセルしました")
+                }
+                return
+            }
+            // 発話するたびに追記（上書きではなく連結）、タイマーリセット
+            pendingInputText = if (pendingInputText.isNullOrEmpty()) text else "$pendingInputText $text"
+            resetInputConfirmTimer()
+            overlayText?.showText("「$pendingInputText」\n「入力確定」または1分で自動入力", autoDismissMs = 0)
             return
         }
 
-        // テキスト入力待ち状態（EditText選択済み）
-        if (selectedEditTextBounds != null) {
-            performSetText(text)
+        // 入力欄選択フェーズのキャンセル → 終了
+        if (t.contains("キャンセル")) {
+            exitInputMode()
+            overlayText?.showText("キャンセルしました")
             return
         }
 
@@ -510,7 +551,7 @@ class GestureService : AccessibilityService() {
             selectedEditTextBounds = element.bounds
             overlayBadge?.hide()
             pendingEditTexts = null
-            overlayText?.showText("「${element.text}」にテキストを話してください・キャンセルで終了", autoDismissMs = 0)
+            overlayText?.showText("テキストを話してください・「入力確定」で入力・キャンセルで終了", autoDismissMs = 0)
         } else {
             overlayText?.showText("番号で入力欄を選択・キャンセルで終了（${editTexts.size}件）", autoDismissMs = 0)
         }
@@ -537,9 +578,32 @@ class GestureService : AccessibilityService() {
         }
     }
 
+    /** 確定待ちテキストを入力して入力モードを終了する */
+    private fun confirmPendingInput() {
+        cancelInputConfirmTimer()
+        val text = pendingInputText
+        pendingInputText = null
+        if (text != null) {
+            performSetText(text)
+        } else {
+            exitInputMode()
+        }
+    }
+
+    private fun resetInputConfirmTimer() {
+        inputConfirmHandler.removeCallbacks(inputConfirmRunnable)
+        inputConfirmHandler.postDelayed(inputConfirmRunnable, inputConfirmTimeoutMs)
+    }
+
+    private fun cancelInputConfirmTimer() {
+        inputConfirmHandler.removeCallbacks(inputConfirmRunnable)
+    }
+
     /** 入力モードを終了する */
     private fun exitInputMode() {
+        cancelInputConfirmTimer()
         inputMode = false
+        pendingInputText = null
         pendingEditTexts = null
         selectedEditTextBounds = null
         overlayBadge?.hide()
@@ -582,6 +646,43 @@ class GestureService : AccessibilityService() {
             }
         }
 
+        overlayText?.showText("「$query」が見つかりません")
+    }
+
+    /** 要素を探してその位置でスワイプする */
+    private fun executeElementSwipe(query: String, direction: GestureCommand, candidates: List<String>) {
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) { overlayText?.showText("画面情報を取得できません"); return }
+        val gestureRegex = Regex("(.+?)を(上|下|左|右)に?スワイプ")
+        val queries = candidates.map { gestureRegex.find(it.lowercase())?.groupValues?.get(1)?.trim() ?: query }.distinct()
+        for (q in queries) {
+            val elements = ElementFinder.findElementsAllWindows(allWindows, q)
+            if (elements.isNotEmpty()) {
+                val el = elements[0]
+                val gesture = GestureExecutor.createSwipeAt(el.bounds.exactCenterX(), el.bounds.exactCenterY(), direction, screenHeight)
+                dispatchGestureWithLog(gesture, "要素スワイプ: $q ${CommandParser.displayName(direction)}")
+                return
+            }
+        }
+        overlayText?.showText("「$query」が見つかりません")
+    }
+
+    /** 要素を探してその位置でピンチする */
+    private fun executeElementPinch(query: String, expand: Boolean, candidates: List<String>) {
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) { overlayText?.showText("画面情報を取得できません"); return }
+        val gestureRegex = Regex("(.+?)を(ピンチイン|ピンチアウト)")
+        val queries = candidates.map { gestureRegex.find(it.lowercase())?.groupValues?.get(1)?.trim() ?: query }.distinct()
+        for (q in queries) {
+            val elements = ElementFinder.findElementsAllWindows(allWindows, q)
+            if (elements.isNotEmpty()) {
+                val el = elements[0]
+                val gesture = GestureExecutor.createPinchAt(el.bounds.exactCenterX(), el.bounds.exactCenterY(), screenHeight, expand)
+                val label = if (expand) "ピンチアウト" else "ピンチイン"
+                dispatchGestureWithLog(gesture, "要素$label: $q")
+                return
+            }
+        }
         overlayText?.showText("「$query」が見つかりません")
     }
 

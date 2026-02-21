@@ -24,13 +24,32 @@ object GestureExecutor {
     }
 
     private fun createSwipe(startX: Float, startY: Float, endX: Float, endY: Float): GestureDescription {
+        // パスのboundsが負にならないよう0以上にクランプ（端の要素で座標が負になるとクラッシュ）
         val path = Path().apply {
-            moveTo(startX, startY)
-            lineTo(endX, endY)
+            moveTo(maxOf(0f, startX), maxOf(0f, startY))
+            lineTo(maxOf(0f, endX), maxOf(0f, endY))
         }
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 300))
             .build()
+    }
+
+    /** 要素の中心座標を基準にスワイプする（要素スワイプ用） */
+    fun createSwipeAt(centerX: Float, centerY: Float, direction: GestureCommand, screenHeight: Int, swipeRatio: Float = 0.25f): GestureDescription {
+        val d = screenHeight * swipeRatio / 2
+        return when (direction) {
+            GestureCommand.SWIPE_UP    -> createSwipe(centerX, centerY + d, centerX, centerY - d)
+            GestureCommand.SWIPE_DOWN  -> createSwipe(centerX, centerY - d, centerX, centerY + d)
+            GestureCommand.SWIPE_LEFT  -> createSwipe(centerX + d, centerY, centerX - d, centerY)
+            GestureCommand.SWIPE_RIGHT -> createSwipe(centerX - d, centerY, centerX + d, centerY)
+            else -> throw IllegalArgumentException("スワイプ方向のみ対応")
+        }
+    }
+
+    /** 要素の中心座標を基準にピンチする（要素ピンチ用） */
+    fun createPinchAt(centerX: Float, centerY: Float, screenHeight: Int, expand: Boolean, swipeRatio: Float = 0.25f): GestureDescription {
+        val distance = screenHeight * swipeRatio
+        return createPinch(centerX, centerY, distance, isZoomIn = expand)
     }
 
     /** 指定座標にタップするGestureDescriptionを生成する（要素タップ用） */
@@ -48,7 +67,7 @@ object GestureExecutor {
     }
 
     /** ピンチ: 2本指のジェスチャー */
-    private fun createPinch(centerX: Float, centerY: Float, distance: Float, isZoomIn: Boolean): GestureDescription {
+    fun createPinch(centerX: Float, centerY: Float, distance: Float, isZoomIn: Boolean): GestureDescription {
         val offset = distance / 2
         // 拡大（ピンチアウト）: 中央→外、縮小（ピンチイン）: 外→中央
         val inner = centerY
@@ -60,8 +79,8 @@ object GestureExecutor {
         val from2 = if (isZoomIn) inner else outer2
         val to2   = if (isZoomIn) outer2 else inner
 
-        val path1 = Path().apply { moveTo(centerX, from1); lineTo(centerX, to1) }
-        val path2 = Path().apply { moveTo(centerX, from2); lineTo(centerX, to2) }
+        val path1 = Path().apply { moveTo(maxOf(0f, centerX), maxOf(0f, from1)); lineTo(maxOf(0f, centerX), maxOf(0f, to1)) }
+        val path2 = Path().apply { moveTo(maxOf(0f, centerX), maxOf(0f, from2)); lineTo(maxOf(0f, centerX), maxOf(0f, to2)) }
 
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path1, 0, 400))

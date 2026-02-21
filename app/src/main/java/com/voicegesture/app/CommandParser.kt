@@ -25,6 +25,8 @@ val GestureCommand.isGlobalAction: Boolean get() = when (this) {
 sealed class ParseResult {
     data class Command(val command: GestureCommand) : ParseResult()
     data class ElementGesture(val query: String, val longPress: Boolean = false) : ParseResult()
+    data class ElementSwipe(val query: String, val direction: GestureCommand) : ParseResult()
+    data class ElementPinch(val query: String, val expand: Boolean) : ParseResult()
     object ScrollMode : ParseResult()
 }
 
@@ -34,35 +36,63 @@ object CommandParser {
     private val longPressKeywords = listOf("長押し", "ロングタップ", "ロングプレス")
     private val tapKeywords = listOf("タップ", "タッチ", "クリック", "押して", "押す")
 
-    // 「〇〇を?（タップ|長押し|…）」パターン（「を」は任意）
+    // 「〇〇を（タップ|長押し|…）」パターン
     private val elementGestureRegex = Regex(
         "(.+?)を?(${(longPressKeywords + tapKeywords).joinToString("|")})"
     )
+    // 「〇〇を（上|下|左|右）に?スワイプ」パターン（「を」必須で誤爆防止）
+    private val elementSwipeRegex = Regex("(.+?)を(上|下|左|右)に?スワイプ")
+    // 「〇〇を（ピンチイン|ピンチアウト）」パターン（「を」必須で誤爆防止）
+    private val elementPinchRegex = Regex("(.+?)を(ピンチイン|ピンチアウト)")
 
     fun parse(text: String): ParseResult? {
         val t = text.lowercase()
 
-        // ピンチ系（先に判定。「縮小」「拡大」単体でもOK）
-        if (t.contains("ピンチイン") || t.contains("縮小")) return ParseResult.Command(GestureCommand.PINCH_IN)
-        if (t.contains("ピンチアウト") || t.contains("拡大")) return ParseResult.Command(GestureCommand.PINCH_OUT)
+        // スクロールモード開始（"スクロールモード"のみ、誤爆防止）
+        if (t.contains("スクロールモード")) return ParseResult.ScrollMode
 
-        // 要素指定ジェスチャー（「〇〇タップ」「〇〇を長押し」等）
-        val match = elementGestureRegex.find(t)
-        if (match != null) {
-            val query = match.groupValues[1].trim()
-            val action = match.groupValues[2]
+        // 要素ピンチ（「〇〇をピンチイン/アウト」、単体ピンチより先に判定）
+        val pinchMatch = elementPinchRegex.find(t)
+        if (pinchMatch != null) {
+            val query = pinchMatch.groupValues[1].trim()
+            if (query.isNotEmpty()) {
+                val expand = pinchMatch.groupValues[2] == "ピンチアウト"
+                return ParseResult.ElementPinch(query, expand)
+            }
+        }
+
+        // ピンチ系（単体、誤爆しにくいキーワードのみ）
+        if (t.contains("ピンチイン")) return ParseResult.Command(GestureCommand.PINCH_IN)
+        if (t.contains("ピンチアウト")) return ParseResult.Command(GestureCommand.PINCH_OUT)
+
+        // 要素スワイプ（「〇〇を上/下/左/右にスワイプ」）
+        val swipeMatch = elementSwipeRegex.find(t)
+        if (swipeMatch != null) {
+            val query = swipeMatch.groupValues[1].trim()
+            if (query.isNotEmpty()) {
+                val direction = when (swipeMatch.groupValues[2]) {
+                    "上" -> GestureCommand.SWIPE_UP
+                    "下" -> GestureCommand.SWIPE_DOWN
+                    "左" -> GestureCommand.SWIPE_LEFT
+                    else -> GestureCommand.SWIPE_RIGHT
+                }
+                return ParseResult.ElementSwipe(query, direction)
+            }
+        }
+
+        // 要素タップ/長押し（「〇〇をタップ」等）
+        val gestureMatch = elementGestureRegex.find(t)
+        if (gestureMatch != null) {
+            val query = gestureMatch.groupValues[1].trim()
+            val action = gestureMatch.groupValues[2]
             if (query.isNotEmpty()) {
                 val isLongPress = longPressKeywords.any { action.contains(it) }
                 return ParseResult.ElementGesture(query, longPress = isLongPress)
             }
         }
 
-        // スクロールモード開始（"スクロールモード"のみ、誤爆防止）
-        if (t.contains("スクロールモード")) return ParseResult.ScrollMode
-
-        // スワイプ系（方向 + 動作キーワード）
-        val hasSwipeWord = t.contains("スワイプ") || t.contains("スクロール") || t.contains("フリック")
-        if (hasSwipeWord) {
+        // スワイプ系（上/下/左/右 + スワイプのみ、スクロール/フリックは誤爆するため除外）
+        if (t.contains("スワイプ")) {
             if (t.contains("上")) return ParseResult.Command(GestureCommand.SWIPE_UP)
             if (t.contains("下")) return ParseResult.Command(GestureCommand.SWIPE_DOWN)
             if (t.contains("左")) return ParseResult.Command(GestureCommand.SWIPE_LEFT)
