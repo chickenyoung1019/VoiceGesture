@@ -71,13 +71,14 @@ class OverlayBadgeManager(private val context: Context) {
             sizePx,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            // 要素の左上付近にバッジを配置
-            x = element.bounds.left
-            y = element.bounds.top
+            // バッジ中心を要素の上端中央に配置
+            x = element.bounds.centerX() - sizePx / 2
+            y = element.bounds.top - sizePx / 2
         }
     }
 }

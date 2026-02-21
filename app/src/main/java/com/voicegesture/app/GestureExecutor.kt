@@ -17,7 +17,8 @@ object GestureExecutor {
             GestureCommand.SWIPE_DOWN -> createSwipe(centerX, centerY - swipeDistance / 2, centerX, centerY + swipeDistance / 2)
             GestureCommand.SWIPE_LEFT -> createSwipe(centerX + swipeDistance / 2, centerY, centerX - swipeDistance / 2, centerY)
             GestureCommand.SWIPE_RIGHT -> createSwipe(centerX - swipeDistance / 2, centerY, centerX + swipeDistance / 2, centerY)
-            GestureCommand.PINCH_IN -> createPinch(centerX, centerY, swipeDistance, isZoomIn = false)
+            // ピンチインは比率を大きくして縮小量を強化
+            GestureCommand.PINCH_IN -> createPinch(centerX, centerY, screenHeight * 0.4f, isZoomIn = false)
             GestureCommand.PINCH_OUT -> createPinch(centerX, centerY, swipeDistance, isZoomIn = true)
             else -> throw IllegalArgumentException("グローバルアクションはGestureExecutorでは処理しない")
         }
@@ -47,9 +48,13 @@ object GestureExecutor {
     }
 
     /** 要素の中心座標を基準にピンチする（要素ピンチ用） */
-    fun createPinchAt(centerX: Float, centerY: Float, screenHeight: Int, expand: Boolean, swipeRatio: Float = 0.25f): GestureDescription {
-        val distance = screenHeight * swipeRatio
-        return createPinch(centerX, centerY, distance, isZoomIn = expand)
+    fun createPinchAt(centerX: Float, centerY: Float, screenHeight: Int, expand: Boolean): GestureDescription {
+        // ピンチインは比率を大きくして縮小量を強化
+        val ratio = if (expand) 0.25f else 0.4f
+        val rawOffset = screenHeight * ratio / 2
+        // 上下対称になるよう制限（クランプによる非対称を防ぐ）
+        val safeOffset = minOf(rawOffset, centerY, screenHeight - centerY)
+        return createPinch(centerX, centerY, safeOffset * 2, isZoomIn = expand)
     }
 
     /** 指定座標にタップするGestureDescriptionを生成する（要素タップ用） */
