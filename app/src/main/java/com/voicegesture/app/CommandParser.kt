@@ -57,6 +57,9 @@ object CommandParser {
             }
         }
 
+        // スクロールモード開始（"スクロールモード"のみ、誤爆防止）
+        if (t.contains("スクロールモード")) return ParseResult.ScrollMode
+
         // スワイプ系（方向 + 動作キーワード）
         val hasSwipeWord = t.contains("スワイプ") || t.contains("スクロール") || t.contains("フリック")
         if (hasSwipeWord) {
@@ -64,15 +67,13 @@ object CommandParser {
             if (t.contains("下")) return ParseResult.Command(GestureCommand.SWIPE_DOWN)
             if (t.contains("左")) return ParseResult.Command(GestureCommand.SWIPE_LEFT)
             if (t.contains("右")) return ParseResult.Command(GestureCommand.SWIPE_RIGHT)
-            // 方向なし → スクロールモード開始
-            return ParseResult.ScrollMode
         }
 
         // ナビゲーション系
         if (t.contains("ホーム")) return ParseResult.Command(GestureCommand.HOME)
         if (t.contains("戻る") || t.contains("バック")) return ParseResult.Command(GestureCommand.BACK)
-        if (t.contains("進む") || t.contains("履歴") || t.contains("最近")) return ParseResult.Command(GestureCommand.RECENTS)
-        if (t.contains("通知")) return ParseResult.Command(GestureCommand.NOTIFICATION)
+        if (t.contains("履歴モード")) return ParseResult.Command(GestureCommand.RECENTS)
+        if (t.contains("通知モード")) return ParseResult.Command(GestureCommand.NOTIFICATION)
 
         return null
     }

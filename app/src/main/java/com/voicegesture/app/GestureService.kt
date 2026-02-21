@@ -311,7 +311,7 @@ class GestureService : AccessibilityService() {
         val t = text.lowercase()
 
         // キャンセル
-        if (t.contains("キャンセル") || t.contains("やめ")) {
+        if (t.contains("キャンセル")) {
             exitScrollMode()
             overlayText?.showText("スクロールモード終了")
             return
@@ -373,7 +373,7 @@ class GestureService : AccessibilityService() {
         val icons = pendingDumpElements ?: return
 
         // キャンセル
-        if (t.contains("キャンセル") || t.contains("やめ")) {
+        if (t.contains("キャンセル")) {
             exitDumpMode()
             overlayText?.showText("キャンセルしました")
             return
@@ -427,7 +427,7 @@ class GestureService : AccessibilityService() {
         val icons = pendingIcons ?: return
 
         // キャンセル
-        if (t.contains("キャンセル") || t.contains("やめ")) {
+        if (t.contains("キャンセル")) {
             exitIconMode()
             overlayText?.showText("キャンセルしました")
             return
@@ -490,7 +490,7 @@ class GestureService : AccessibilityService() {
         val t = text.lowercase()
 
         // キャンセル
-        if (t.contains("キャンセル") || t.contains("やめ")) {
+        if (t.contains("キャンセル")) {
             exitInputMode()
             overlayText?.showText("キャンセルしました")
             return
@@ -597,7 +597,7 @@ class GestureService : AccessibilityService() {
         val matches = pendingMatches ?: return
 
         // キャンセル
-        if (t.contains("キャンセル") || t.contains("やめ")) {
+        if (t.contains("キャンセル")) {
             clearPendingMatches()
             overlayText?.showText("キャンセルしました")
             return
