@@ -301,11 +301,7 @@ object ElementFinder {
                 node.getBoundsInScreen(bounds)
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     val cls = node.className?.toString()?.substringAfterLast('.') ?: "Unknown"
-                    val displayText = if (desc.isNotEmpty()) {
-                        "$cls desc=\"$desc\""
-                    } else {
-                        "$cls (${bounds.centerX()}, ${bounds.centerY()})"
-                    }
+                    val displayText = desc.ifEmpty { "$cls (${bounds.centerX()}, ${bounds.centerY()})" }
                     results.add(FoundElement(displayText, bounds))
                 }
             }
@@ -331,7 +327,9 @@ object ElementFinder {
         if ((matchText.contains(query) || matchDesc.contains(query)) && node.isVisibleToUser) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
-            if (bounds.width() > 0 && bounds.height() > 0) {
+            // 同じ・または包含関係のboundsを重複除外（親子が同じテキストを持つ場合に重複しないよう）
+            if (bounds.width() > 0 && bounds.height() > 0 &&
+                results.none { it.bounds == bounds || it.bounds.contains(bounds) || bounds.contains(it.bounds) }) {
                 val displayText = nodeText.ifEmpty { nodeDesc }
                 results.add(FoundElement(displayText, bounds))
             }

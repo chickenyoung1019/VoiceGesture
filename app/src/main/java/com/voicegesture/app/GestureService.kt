@@ -212,6 +212,8 @@ class GestureService : AccessibilityService() {
         }
         resetTimeout()
 
+        val tLower = text.lowercase()
+
         // 停止コマンド判定（CommandParser前に処理）
         if (isStopCommand(text)) {
             overlayText?.showText("音声認識を停止しました")
@@ -219,19 +221,13 @@ class GestureService : AccessibilityService() {
             return
         }
 
-        // デバッグ: 要素一覧
-        if (text.contains("要素一覧") || text.contains("要素リスト")) {
-            showDumpOverlay()
-            return
-        }
-
-        // 要素一覧モード中の処理
+        // 要素モード中の処理
         if (dumpMode) {
             handleDumpSelection(text)
             return
         }
 
-        // アイコン番号選択モード中の処理
+        // ボタンモード中の処理
         if (iconMode) {
             handleIconSelection(text)
             return
@@ -243,12 +239,14 @@ class GestureService : AccessibilityService() {
             return
         }
 
-        // 「ボタン一覧」コマンド判定
-        val tLower = text.lowercase()
-        if (tLower.contains("ボタン一覧") || tLower.contains("ボタンいちらん")
-            || tLower.contains("ぼたん一覧") || tLower.contains("ぼたんいちらん")
-            || (tLower.contains("ボタン") && tLower.contains("一覧"))
-            || (tLower.contains("ぼたん") && tLower.contains("いちらん"))) {
+        // 「要素モード」コマンド判定
+        if (tLower.contains("要素モード")) {
+            showDumpOverlay()
+            return
+        }
+
+        // 「ボタンモード」コマンド判定
+        if (tLower.contains("ボタンモード") || tLower.contains("ぼたんもーど")) {
             showIconOverlay()
             return
         }
@@ -419,9 +417,9 @@ class GestureService : AccessibilityService() {
         overlayText?.hide()
     }
 
-    // --- アイコン番号選択モード（「ボタン一覧」） ---
+    // --- ボタンモード（「ボタンモード」） ---
 
-    /** descなし＋テキストなしのクリック可能要素を収集し、番号バッジを表示する */
+    /** テキストなしのクリック可能要素を収集し、番号バッジを表示する */
     private fun showIconOverlay() {
         val allWindows = windows
         if (allWindows.isNullOrEmpty()) {
@@ -429,7 +427,7 @@ class GestureService : AccessibilityService() {
             return
         }
 
-        val icons = ElementFinder.findNoDescIconsAllWindows(allWindows)
+        val icons = ElementFinder.findClickableIconsAllWindows(allWindows)
         if (icons.isEmpty()) {
             overlayText?.showText("対象のボタンがありません")
             return
@@ -460,6 +458,7 @@ class GestureService : AccessibilityService() {
             val element = icons[number - 1]
             exitIconMode()
             gestureElement(element, longPress = false, "アイコンタップ")
+            overlayText?.showText("「${element.text}」をタップしました")
         } else {
             // 認識できない入力 → ヘルプ再表示
             overlayText?.showText("番号でタップ・キャンセルで終了（${icons.size}件）", autoDismissMs = 0)
@@ -708,9 +707,10 @@ class GestureService : AccessibilityService() {
         val number = parseNumber(t)
         if (number != null && number in 1..matches.size) {
             val element = matches[number - 1]
+            val isLongPress = pendingLongPress  // clearPendingMatches()より前に保存
             clearPendingMatches()
-            val actionLabel = if (pendingLongPress) "番号選択長押し" else "番号選択タップ"
-            gestureElement(element, pendingLongPress, actionLabel)
+            val actionLabel = if (isLongPress) "番号選択長押し" else "番号選択タップ"
+            gestureElement(element, isLongPress, actionLabel)
         } else {
             // 認識できない入力→リスト再表示
             showNumberSelection(matches)
