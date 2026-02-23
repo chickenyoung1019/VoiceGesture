@@ -34,6 +34,7 @@ class GestureService : AccessibilityService() {
     private var floatingButton: FloatingButtonManager? = null
     private var overlayText: OverlayTextManager? = null
     private var overlayBadge: OverlayBadgeManager? = null
+    private var gemmaHelper: GemmaHelper? = null
     private var screenWidth = 1080
     private var screenHeight = 1920
 
@@ -52,6 +53,15 @@ class GestureService : AccessibilityService() {
         overlayText = OverlayTextManager(this)
         overlayBadge = OverlayBadgeManager(this)
         updateScreenSize()
+        gemmaHelper = GemmaHelper(this).apply {
+            init(
+                onReady = { overlayText?.showText("Gemma準備完了") },
+                onError = { e ->
+                    Log.e(TAG, "Gemma初期化失敗: $e")
+                    overlayText?.showText("Gemmaエラー: $e")
+                }
+            )
+        }
         Log.d(TAG, "サービス接続完了")
     }
 
@@ -99,6 +109,8 @@ class GestureService : AccessibilityService() {
     override fun onDestroy() {
         stopListening()
         hideFloatingButton()
+        gemmaHelper?.close()
+        gemmaHelper = null
         overlayBadge?.hide()
         overlayBadge = null
         overlayText?.hide()
@@ -349,7 +361,12 @@ class GestureService : AccessibilityService() {
             is ParseResult.ElementSwipe -> executeElementSwipe(result.query, result.direction, candidates)
             is ParseResult.ElementPinch -> executeElementPinch(result.query, result.expand, candidates)
             is ParseResult.ScrollMode -> enterScrollMode()
-            null -> { /* 認識不能 */ }
+            null -> {
+                overlayText?.showText("考え中...", autoDismissMs = 0)
+                gemmaHelper?.generate(text) { response ->
+                    overlayText?.showText("Gemma: $response")
+                }
+            }
         }
     }
 
