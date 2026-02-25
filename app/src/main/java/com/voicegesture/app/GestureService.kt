@@ -34,7 +34,6 @@ class GestureService : AccessibilityService() {
     private var floatingButton: FloatingButtonManager? = null
     private var overlayText: OverlayTextManager? = null
     private var overlayBadge: OverlayBadgeManager? = null
-    private var gemmaHelper: GemmaHelper? = null
     private var screenWidth = 1080
     private var screenHeight = 1920
 
@@ -53,15 +52,7 @@ class GestureService : AccessibilityService() {
         overlayText = OverlayTextManager(this)
         overlayBadge = OverlayBadgeManager(this)
         updateScreenSize()
-        gemmaHelper = GemmaHelper(this).apply {
-            init(
-                onReady = { overlayText?.showText("Gemma準備完了") },
-                onError = { e ->
-                    Log.e(TAG, "Gemma初期化失敗: $e")
-                    overlayText?.showText("Gemmaエラー: $e")
-                }
-            )
-        }
+        KanaConverter.init { timeoutHandler.post { overlayText?.showText("kuromoji準備完了") } }
         Log.d(TAG, "サービス接続完了")
     }
 
@@ -109,8 +100,6 @@ class GestureService : AccessibilityService() {
     override fun onDestroy() {
         stopListening()
         hideFloatingButton()
-        gemmaHelper?.close()
-        gemmaHelper = null
         overlayBadge?.hide()
         overlayBadge = null
         overlayText?.hide()
@@ -361,12 +350,7 @@ class GestureService : AccessibilityService() {
             is ParseResult.ElementSwipe -> executeElementSwipe(result.query, result.direction, candidates)
             is ParseResult.ElementPinch -> executeElementPinch(result.query, result.expand, candidates)
             is ParseResult.ScrollMode -> enterScrollMode()
-            null -> {
-                overlayText?.showText("考え中...", autoDismissMs = 0)
-                gemmaHelper?.generate(text) { response ->
-                    overlayText?.showText("Gemma: $response")
-                }
-            }
+            null -> { /* 認識不能 */ }
         }
     }
 
@@ -484,7 +468,6 @@ class GestureService : AccessibilityService() {
         val number = parseNumber(t)
         if (number != null && number in 1..icons.size) {
             val element = icons[number - 1]
-            exitIconMode()
             gestureElement(element, longPress = false, "アイコンタップ")
             overlayText?.showText("「${element.text}」をタップしました")
         } else {
@@ -751,13 +734,13 @@ class GestureService : AccessibilityService() {
         val digitMatch = Regex("\\d+").find(text)
         if (digitMatch != null) return digitMatch.value.toIntOrNull()
 
-        // 漢数字・ひらがな数字
+        // kuromoji経由でひらがなに変換してから数字判定
+        val kana = KanaConverter.toHiragana(text)
         val numberMap = mapOf(
-            "一" to 1, "二" to 2, "三" to 3, "四" to 4, "五" to 5,
             "いち" to 1, "に" to 2, "さん" to 3, "よん" to 4, "し" to 4, "ご" to 5
         )
         for ((key, value) in numberMap) {
-            if (text.contains(key)) return value
+            if (kana.contains(key)) return value
         }
         return null
     }

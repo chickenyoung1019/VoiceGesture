@@ -14,25 +14,11 @@ object ElementFinder {
     data class FoundElement(val text: String, val bounds: Rect)
 
     /**
-     * 音声認識の誤変換・表記ゆれ正規化マップ。
-     * クエリとUI要素テキスト双方に適用し、同音異字や漢字/ひらがな差を吸収する。
+     * テキストを正規化する。
+     * kuromoji経由でひらがなに変換する。
      */
-    private val normalizeMap = listOf(
-        // 漢字 → ひらがな統一（音声認識が漢字変換、UI側がひらがなのケース）
-        "全て" to "すべて",
-        "全部" to "すべて",
-        "貼り付け" to "はりつけ",
-        "切り取り" to "きりとり",
-        "探す" to "さがす",
-    )
-
-    /** テキストを正規化する（誤変換・表記ゆれを吸収） */
     private fun normalize(text: String): String {
-        var result = text.lowercase()
-        for ((from, to) in normalizeMap) {
-            result = result.replace(from, to)
-        }
-        return result
+        return KanaConverter.toHiragana(text).lowercase()
     }
 
     /**

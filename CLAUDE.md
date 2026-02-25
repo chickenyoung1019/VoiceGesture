@@ -55,7 +55,8 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 | `FloatingButtonManager.kt` | フローティングボタン表示・ドラッグ・タップ（TYPE_ACCESSIBILITY_OVERLAY） |
 | `OverlayTextManager.kt` | 認識テキスト・ガイドのオーバーレイ表示 |
 | `OverlayBadgeManager.kt` | 番号バッジオーバーレイ表示（単一Canvas View、各種モードで共用） |
-| `ElementFinder.kt` | AccessibilityNodeツリー検索・テキスト正規化（normalizeMap） |
+| `KanaConverter.kt` | kuromoji-ipadicラッパー。BGスレッド辞書ロード・`toHiragana()`・カタカナ→ひらがなフォールバック |
+| `ElementFinder.kt` | AccessibilityNodeツリー検索・テキスト正規化（kuromoji経由） |
 
 ## 音声コマンド一覧
 
@@ -98,7 +99,7 @@ Google Voice Accessでは不可能なスワイプ・ピンチイン/アウト・
 ### ボタンモード（iconMode）
 - **発動**: 「ボタンモード」
 - **対象**: `ElementFinder.findClickableIconsAllWindows()` — text なし + クリック可能/長押し可能/チェック可能（descはあってもOK）
-- **動作**: 番号バッジを画面上に表示 → 番号を発話するとタップ → タップ後にdescをオーバーレイ表示（次回から直接descでタップ可能）
+- **動作**: 番号バッジを画面上に表示 → 番号を発話するとタップ → タップ後もモード継続（連続操作可能）
 - **リアルタイム更新**: `onAccessibilityEvent`で画面変化を検知し300msデバウンスで自動更新
 - **終了**: 「キャンセル」
 
@@ -149,13 +150,12 @@ executeElementGesture(query, longPress, candidates)
 ### ElementFinder.findElementsAllWindows の動作
 - 全ウィンドウ（ポップアップ等含む）のノードツリーを再帰探索
 - `node.text` と `node.contentDescription` 両方を検索対象
-- クエリ側・要素テキスト側の**双方**に `normalizeMap` を適用してから部分一致
+- クエリ側・要素テキスト側の**双方**に `KanaConverter.toHiragana()` を適用してから部分一致
 - 同じboundsまたは包含関係のboundsは重複除外（親子ノードの重複対策）
 
 ### 数字パース（parseNumber）
 - アラビア数字優先（1, 2, 3…）
-- 漢数字: 一/二/三/四/五
-- ひらがな: いち/に/さん/よん/し/ご
+- それ以外: `KanaConverter.toHiragana()`でひらがな変換後にひらがな数字マップ（いち/に/さん/よん/し/ご）で判定
 
 ## GestureExecutorの座標計算
 
@@ -164,83 +164,39 @@ executeElementGesture(query, longPress, candidates)
 - ピンチイン比率 0.4f / ピンチアウト比率 0.25f
 - 全座標を `maxOf(0f, ...)` クランプ（Path bounds negative クラッシュ防止）
 
-## 音声認識の誤変換対策（normalizeMap）
+## 音声認識の誤変換対策
 
-`ElementFinder.kt` の `normalizeMap` で同音異字・表記ゆれを正規化。
-クエリ側とUI要素テキスト側の**双方**に適用される。
-
-### ルール
-- 音声認識の誤変換が見つかったら追加する
-- 形式: `"音声認識側の誤変換/表記" to "UI要素側の表記"`
-- 基本方針: ひらがなUI要素に合わせてひらがなに統一
-
-### 現在の登録内容（ElementFinder.kt）
-```kotlin
-"全て" to "すべて"
-"全部" to "すべて"
-"貼り付け" to "はりつけ"
-"切り取り" to "きりとり"
-"探す" to "さがす"
-```
+`KanaConverter.toHiragana()` で漢字・カタカナ→ひらがな変換し、クエリ・UI要素テキスト双方を正規化して部分一致。
+kuromojiで解決できない同義語マッピングが必要になった場合は `ElementFinder.normalize()` に追加する。
 
 ### 今後の実装: kanaファジーマッチング（設計済み・未実装）
 
-normalizeMapの個別対応を廃止し、kuromoji + Levenshteinによるkana変換ファジーマッチングに根本変更する。
-
-#### 既存との比較
-
-| ケース | 既存 | 新ロジック |
-|--------|------|-----------|
-| `探す`(ASR) ↔ `さがす`(UI) | ❌ normalizeMap必須 | ✅ kana変換で両方`さがす` |
-| `ホーム` ↔ `ほーむ` | ❌ lowercase()はカタカナ変換しない | ✅ kana変換で両方`ほーむ` |
-| `アクション` ↔ `オークション` | ❌ 部分一致なし | ✅ 窓i=1でscore 0.8 |
-| `アクション` ↔ `さがす` | ✅ 正しく除外 | ✅ score 0.0で除外 |
-| マッチング方式 | 二値（ヒット/ミス） | スコア（0〜1.0） |
-| 候補処理 | 順番に試して最初のヒットで打ち切り | 全候補を並列スコアリング |
-
-#### ライブラリ
-- `com.atilika.kuromoji:kuromoji-ipadic:0.9.0`（~20MB、APKサイズ増加を許容）
+kuromoji + Levenshteinによるスコアリングで近似マッチングを実現する。
 
 #### スコアリング設計
 
 ```
-extractedQueries = 全ASR候補からgestureRegexで抽出（重複除去）
-
-kanaQuery = KanaConverter.toHiragana(extractedQueries[0])  // ASR第1候補のみkana変換（音ベース）
-fallback  = extractedQueries[1..9]                         // ASR第2〜10候補は原本のまま
+kanaQuery = KanaConverter.toHiragana(ASR第1候補)
+fallback  = ASR第2〜10候補（原本のまま）
 
 score(node) = max(
-  fallback.any { normalize(node.text).contains(it) } → 1.0   // 既存の部分一致（そのまま引き継ぎ）
+  fallback.any { normalize(node.text).contains(it) } → 1.0   // 部分一致
   kana(node).contains(kanaQuery)                      → 1.0   // kana部分一致
-  slidingWindowFuzzy(kanaQuery, kana(node))           → 0〜1  // kanaファジー（部分一致ベース）
+  slidingWindowFuzzy(kanaQuery, kana(node))           → 0〜1  // kanaファジー
 )
-
 threshold = 0.7
-score >= 0.7 の全ノード → 0件:見つからない / 1件:即タップ / 複数:番号選択（既存）
 ```
 
 #### slidingWindowFuzzy
-
-- `kanaQuery.length ≤ nodeKana.length`: kanaQueryサイズの窓をnodeKanaでスライドし最大類似度
-- `kanaQuery.length > nodeKana.length`: 直接比較
+- kanaQueryサイズの窓をnodeKanaでスライドし最大類似度を取る
 - `stringSimilarity(a,b) = 1 - levenshtein(a,b) / max(a.length, b.length)`
-
-#### シミュレーション例（ASR: `"アクション"` → kanaQuery: `"あくしょん"`）
-
-| ノード | nodeKana | 最高スコア | 採否 |
-|--------|----------|-----------|------|
-| `さがす` | `さがす` | 0.0（全置換） | 除外 ✅ |
-| `オークション` | `おーくしょん` | 0.8（窓i=1: `ーくしょん` vs `あくしょん`、差1文字） | 採用 ✅ |
-| `リアクション` | `りあくしょん` | 1.0（窓i=1: `あくしょん` 完全一致） | 採用→番号選択 ✅ |
 
 #### 実装ファイル計画
 
 | ファイル | 変更内容 |
 |---------|---------|
-| `build.gradle.kts` | `kuromoji-ipadic:0.9.0` 追加 |
-| `KanaConverter.kt` (新規) | kuromorjiラッパー。`init()`でBGスレッド辞書ロード、`toHiragana(text)`、カタカナ→ひらがなフォールバック |
-| `ElementFinder.kt` | `FoundElement`に`score: Float = 1.0f`追加。`findElementsScored(windows, kanaQuery, fallbackQueries, threshold=0.7f)`追加（既存メソッド維持） |
-| `GestureService.kt` | `onServiceConnected()`で`KanaConverter.init()`呼び出し。`executeElementGesture()`を`findElementsScored`使用に変更 |
+| `ElementFinder.kt` | `FoundElement`に`score: Float = 1.0f`追加。`findElementsScored()`追加 |
+| `GestureService.kt` | `executeElementGesture()`を`findElementsScored`使用に変更 |
 
 ## 音声認識（VoiceRecognizer.kt）
 
