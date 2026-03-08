@@ -139,6 +139,7 @@ class GestureService : AccessibilityService() {
 
     fun stopListening() {
         cancelTimeout()
+        cancelMacro()
         exitIconMode()
         exitInputMode()
         clearPendingMatches()
@@ -330,6 +331,10 @@ class GestureService : AccessibilityService() {
                 commandName = "SCROLL_MODE"
                 commandDisplay = "スクロールモード"
             }
+            is ParseResult.Macro -> {
+                commandName = "MACRO"
+                commandDisplay = "マクロ: ${result.name}"
+            }
             null -> {
                 commandName = ""
                 commandDisplay = ""
@@ -350,6 +355,7 @@ class GestureService : AccessibilityService() {
             is ParseResult.ElementSwipe -> executeElementSwipe(result.query, result.direction, candidates)
             is ParseResult.ElementPinch -> executeElementPinch(result.query, result.expand, candidates)
             is ParseResult.ScrollMode -> enterScrollMode()
+            is ParseResult.Macro -> executeMacro(result.name, result.steps)
             null -> { /* 認識不能 */ }
         }
     }
@@ -809,6 +815,159 @@ class GestureService : AccessibilityService() {
         }
         val result = performGlobalAction(action)
         Log.d(TAG, "グローバルアクション実行: $commandName → ${if (result) "成功" else "失敗"}")
+    }
+
+    // --- マクロ実行 ---
+
+    private var macroRunning = false
+    private val macroHandler = Handler(Looper.getMainLooper())
+
+    /** マクロのステップを順次実行する */
+    private fun executeMacro(name: String, steps: List<MacroStep>) {
+        if (macroRunning) {
+            overlayText?.showText("マクロ実行中です")
+            return
+        }
+        macroRunning = true
+        overlayText?.showText("マクロ「$name」開始（${steps.size}ステップ）")
+        Log.d(TAG, "マクロ開始: $name（${steps.size}ステップ）")
+        executeMacroStep(name, steps, 0)
+    }
+
+    /** マクロの各ステップを遅延実行する */
+    private fun executeMacroStep(name: String, steps: List<MacroStep>, index: Int) {
+        if (index >= steps.size) {
+            macroRunning = false
+            overlayText?.showText("マクロ「$name」完了")
+            Log.d(TAG, "マクロ完了: $name")
+            return
+        }
+
+        val step = steps[index]
+        val stepLabel = "マクロ[$name] ステップ${index + 1}/${steps.size}"
+        Log.d(TAG, "$stepLabel: $step")
+
+        // ステップ間のディレイ（初回は即実行、2回目以降はステップ定義のdelayMsを使用）
+        val delayMs = if (index == 0) 0L else step.delayMs
+
+        macroHandler.postDelayed({
+            if (!macroRunning) return@postDelayed  // キャンセルされた場合
+
+            when (step) {
+                is MacroStep.LongPressCenter -> {
+                    val cx = screenWidth / 2f
+                    val cy = screenHeight / 2f
+                    val gesture = GestureExecutor.createLongPressAt(cx, cy)
+                    overlayText?.showText("$stepLabel: 画面中央を長押し")
+                    dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            Log.d(TAG, "$stepLabel: 長押し完了")
+                            executeMacroStep(name, steps, index + 1)
+                        }
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            Log.d(TAG, "$stepLabel: 長押しキャンセル")
+                            macroRunning = false
+                            overlayText?.showText("マクロ「$name」失敗: 長押しキャンセル")
+                        }
+                    }, null)
+                }
+
+                is MacroStep.TapCenter -> {
+                    val cx = screenWidth / 2f
+                    val cy = screenHeight / 2f
+                    val gesture = GestureExecutor.createTapAt(cx, cy)
+                    overlayText?.showText("$stepLabel: 画面中央をタップ")
+                    dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            Log.d(TAG, "$stepLabel: タップ完了")
+                            executeMacroStep(name, steps, index + 1)
+                        }
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            Log.d(TAG, "$stepLabel: タップキャンセル")
+                            macroRunning = false
+                            overlayText?.showText("マクロ「$name」失敗: タップキャンセル")
+                        }
+                    }, null)
+                }
+
+                is MacroStep.TapElement -> {
+                    overlayText?.showText("$stepLabel: 「${step.query}」をタップ")
+                    macroTapElement(name, steps, index, step.query, longPress = false)
+                }
+
+                is MacroStep.LongPressElement -> {
+                    overlayText?.showText("$stepLabel: 「${step.query}」を長押し")
+                    macroTapElement(name, steps, index, step.query, longPress = true)
+                }
+
+                is MacroStep.RunCommand -> {
+                    overlayText?.showText("$stepLabel: ${CommandParser.displayName(step.command)}")
+                    executeCommand(step.command)
+                    // コマンド実行後に次ステップへ
+                    executeMacroStep(name, steps, index + 1)
+                }
+            }
+        }, delayMs)
+    }
+
+    /** マクロ用: 要素をタップ/長押しし、見つからなければリトライする */
+    private fun macroTapElement(
+        name: String, steps: List<MacroStep>, index: Int,
+        query: String, longPress: Boolean, retryCount: Int = 0
+    ) {
+        val maxRetry = 3
+        val allWindows = windows
+        if (allWindows.isNullOrEmpty()) {
+            if (retryCount < maxRetry) {
+                Log.d(TAG, "マクロ[$name] 「$query」ウィンドウ取得待ち（リトライ${retryCount + 1}）")
+                macroHandler.postDelayed({ macroTapElement(name, steps, index, query, longPress, retryCount + 1) }, 1000)
+            } else {
+                macroRunning = false
+                overlayText?.showText("マクロ「$name」失敗: 画面情報を取得できません")
+            }
+            return
+        }
+
+        val elements = ElementFinder.findElementsAllWindows(allWindows, query)
+        if (elements.isEmpty()) {
+            if (retryCount < maxRetry) {
+                Log.d(TAG, "マクロ[$name] 「$query」未検出（リトライ${retryCount + 1}）")
+                macroHandler.postDelayed({ macroTapElement(name, steps, index, query, longPress, retryCount + 1) }, 1000)
+            } else {
+                macroRunning = false
+                overlayText?.showText("マクロ「$name」失敗: 「$query」が見つかりません")
+            }
+            return
+        }
+
+        val el = elements[0]
+        val gesture = if (longPress) {
+            GestureExecutor.createLongPressAt(el.bounds.exactCenterX(), el.bounds.exactCenterY())
+        } else {
+            GestureExecutor.createTapAt(el.bounds.exactCenterX(), el.bounds.exactCenterY())
+        }
+        val actionLabel = if (longPress) "長押し" else "タップ"
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                Log.d(TAG, "マクロ[$name] 「$query」$actionLabel 完了")
+                executeMacroStep(name, steps, index + 1)
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                Log.d(TAG, "マクロ[$name] 「$query」$actionLabel キャンセル")
+                macroRunning = false
+                overlayText?.showText("マクロ「$name」失敗: $actionLabel キャンセル")
+            }
+        }, null)
+    }
+
+    /** マクロ実行をキャンセルする */
+    private fun cancelMacro() {
+        if (macroRunning) {
+            macroRunning = false
+            macroHandler.removeCallbacksAndMessages(null)
+            overlayText?.showText("マクロをキャンセルしました")
+            Log.d(TAG, "マクロキャンセル")
+        }
     }
 
     private fun updateScreenSize() {
